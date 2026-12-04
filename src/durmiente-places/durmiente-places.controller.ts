@@ -24,7 +24,7 @@ export class DurmientePlacesController {
   constructor(
     private readonly cloudinaryService: CloudinaryService,
     private readonly durmientePlacesService: DurmientePlacesService
-  ) {}
+  ) { }
 
   @Post()
   @UseInterceptors(FileInterceptor('file'))
@@ -37,7 +37,16 @@ export class DurmientePlacesController {
       imageUrl = await this.cloudinaryService.uploadImage(file);
     }
 
-    const newPlace = await this.durmientePlacesService.create({ ...placeData, imageUrl });
+    const payload: Partial<DurmientePlace> = {
+      ...placeData,
+      description: placeData.description ?? '',
+      imageUrl,
+    };
+    if (typeof (payload as any).stamps === 'string') {
+      (payload as any).stamps = JSON.parse((payload as any).stamps);
+    }
+
+    const newPlace = await this.durmientePlacesService.create(payload);
     return { message: 'Lugar durmiente creado exitosamente', place: newPlace };
   }
 
@@ -59,6 +68,9 @@ export class DurmientePlacesController {
     @Body() updatePlaceDto: UpdatePlaceDto
   ) {
     const payload: Partial<DurmientePlace> = { ...updatePlaceDto };
+    if (typeof (payload as any).stamps === 'string') {
+      (payload as any).stamps = JSON.parse((payload as any).stamps);
+    }
 
     if (file) {
       const imageUrl = await this.cloudinaryService.uploadImage(file);

@@ -4,14 +4,14 @@ import { Model } from 'mongoose';
 import { DurmientePlace, DurmientePlaceDocument } from '../schema/places/durmiente-places.schema';
 import { DurmienteRegion, DurmienteRegionDocument } from '../schema/regions/durmiente-regions.schema';
 
-const INITIAL_FIELDS = '_id id name description type x y imageUrl iconSize';
+const INITIAL_FIELDS = '_id id name description type x y imageUrl iconSize iconVariant stamps';
 
 @Injectable()
 export class DurmientePlacesService {
   constructor(
     @InjectModel(DurmientePlace.name) private durmientePlaceModel: Model<DurmientePlaceDocument>,
     @InjectModel(DurmienteRegion.name) private durmienteRegionModel: Model<DurmienteRegionDocument>,
-  ) {}
+  ) { }
 
   private async getModelForId(id: string): Promise<Model<any>> {
     if (await this.durmientePlaceModel.exists({ _id: id })) return this.durmientePlaceModel;

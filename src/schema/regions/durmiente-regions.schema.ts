@@ -4,6 +4,7 @@ import { PlaceDetailsSchema, PlaceDetails } from '../places/places.schema';
 import { RegionPointSchema, RegionPoint } from './regions.schema';
 
 export type DurmienteRegionDocument = DurmienteRegion & Document;
+export type DurmienteRegionKind = 'region' | 'march';
 
 @Schema({ collection: 'durmiente_regions', timestamps: true })
 export class DurmienteRegion {
@@ -15,6 +16,15 @@ export class DurmienteRegion {
 
   @Prop({ required: false })
   imageUrl?: string;
+
+  @Prop({ required: false, enum: ['region', 'march'], default: 'region' })
+  kind?: DurmienteRegionKind;
+
+  @Prop({ required: false, default: null })
+  parentRegionId?: string | null;
+
+  @Prop({ required: false, default: '' })
+  emblemUrl?: string;
 
   @Prop({ required: true, default: '#7c3aed' })
   color: string;

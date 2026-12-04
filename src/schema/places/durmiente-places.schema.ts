@@ -4,6 +4,23 @@ import { PlaceDetailsSchema, PlaceDetails } from './places.schema';
 
 export type DurmientePlaceDocument = DurmientePlace & Document;
 
+@Schema({ _id: false })
+export class TerrainStamp {
+  @Prop({ required: true })
+  x: number;
+
+  @Prop({ required: true })
+  y: number;
+
+  @Prop({ required: true })
+  variant: string;
+
+  @Prop({ required: false, default: 1 })
+  scale?: number;
+}
+
+export const TerrainStampSchema = SchemaFactory.createForClass(TerrainStamp);
+
 @Schema({ collection: 'durmiente_places', timestamps: true })
 export class DurmientePlace {
   @Prop()
@@ -12,8 +29,8 @@ export class DurmientePlace {
   @Prop({ required: true })
   name: string;
 
-  @Prop({ required: true })
-  description: string;
+  @Prop({ required: false, default: '' })
+  description?: string;
 
   @Prop({ required: true })
   type: string;
@@ -29,6 +46,12 @@ export class DurmientePlace {
 
   @Prop({ required: false })
   iconSize?: string;
+
+  @Prop({ required: false })
+  iconVariant?: string;
+
+  @Prop({ type: [TerrainStampSchema], required: false, default: undefined })
+  stamps?: TerrainStamp[];
 
   @Prop({ type: PlaceDetailsSchema, default: () => ({}) })
   details?: PlaceDetails;

@@ -1,5 +1,24 @@
-import { IsString, IsNotEmpty, IsNumber, IsOptional } from 'class-validator';
-import { Type } from 'class-transformer';
+import { IsArray, IsNotEmpty, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { Type, Transform, plainToInstance } from 'class-transformer';
+
+export class TerrainStampDto {
+  @IsNumber()
+  @Type(() => Number)
+  x: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  y: number;
+
+  @IsString()
+  @IsNotEmpty()
+  variant: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  scale?: number;
+}
 
 export class CreatePlaceDto {
   @IsOptional()
@@ -10,9 +29,9 @@ export class CreatePlaceDto {
   @IsNotEmpty()
   name: string;
 
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  description: string;
+  description?: string;
 
   @IsString()
   @IsNotEmpty()
@@ -35,7 +54,30 @@ export class CreatePlaceDto {
   @IsOptional()
   @IsString()
   iconSize?: string;
-  
+
+
+  @IsOptional()
+  @IsString()
+  iconVariant?: string;
+
+  @IsOptional()
+  @Transform(({ value }) => {
+    if (value === undefined || value === null || value === '') return undefined;
+    let parsed = value;
+    if (typeof value === 'string') {
+      try {
+        parsed = JSON.parse(value);
+      } catch {
+        return value;
+      }
+    }
+    return Array.isArray(parsed) ? plainToInstance(TerrainStampDto, parsed) : parsed;
+  })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => TerrainStampDto)
+  stamps?: TerrainStampDto[];
+
   @IsOptional()
   details?: any;
 }
