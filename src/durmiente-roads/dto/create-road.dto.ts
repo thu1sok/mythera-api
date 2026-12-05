@@ -1,6 +1,7 @@
 import {
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsNumber,
   IsOptional,
@@ -11,6 +12,7 @@ import {
 } from 'class-validator';
 import { Type, Transform, plainToInstance } from 'class-transformer';
 import { DurmienteRoadStyle } from '../../schema/roads/durmiente-roads.schema';
+import { parseBooleanFlag } from '../../shared/utils/dm-visibility.util';
 
 export class RoadPointDto {
   @IsNumber()
@@ -49,13 +51,18 @@ export class CreateRoadDto {
   @IsOptional()
   @Transform(({ value }) => (value === undefined ? undefined : Number(value)))
   @IsNumber()
-  @Min(1)
-  @Max(12)
+  @Min(0.4)
+  @Max(8)
   width?: number;
 
   @IsOptional()
   @IsIn(['solid', 'dashed', 'dotted'])
   style?: DurmienteRoadStyle;
+
+  @IsOptional()
+  @Transform(({ value }) => parseBooleanFlag(value))
+  @IsBoolean()
+  isPrivate?: boolean;
 
   @Transform(({ value }) => parsePoints(value))
   @IsArray()
@@ -81,13 +88,18 @@ export class UpdateRoadDto {
   @IsOptional()
   @Transform(({ value }) => (value === undefined ? undefined : Number(value)))
   @IsNumber()
-  @Min(1)
-  @Max(12)
+  @Min(0.4)
+  @Max(8)
   width?: number;
 
   @IsOptional()
   @IsIn(['solid', 'dashed', 'dotted'])
   style?: DurmienteRoadStyle;
+
+  @IsOptional()
+  @Transform(({ value }) => parseBooleanFlag(value))
+  @IsBoolean()
+  isPrivate?: boolean;
 
   @IsOptional()
   @Transform(({ value }) => parsePoints(value))

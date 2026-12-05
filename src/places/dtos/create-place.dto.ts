@@ -1,5 +1,6 @@
-import { IsArray, IsNotEmpty, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsNotEmpty, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
 import { Type, Transform, plainToInstance } from 'class-transformer';
+import { parseBooleanFlag } from '../../shared/utils/dm-visibility.util';
 
 export class TerrainStampDto {
   @IsNumber()
@@ -77,6 +78,11 @@ export class CreatePlaceDto {
   @ValidateNested({ each: true })
   @Type(() => TerrainStampDto)
   stamps?: TerrainStampDto[];
+
+  @IsOptional()
+  @Transform(({ value }) => parseBooleanFlag(value))
+  @IsBoolean()
+  isPrivate?: boolean;
 
   @IsOptional()
   details?: any;

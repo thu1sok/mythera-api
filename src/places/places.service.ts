@@ -6,8 +6,13 @@ import { Npc, NpcDocument } from '../schema/wiki/npc.schema';
 import { RegionDocument } from 'src/schema/regions/regions.schema';
 import { DurmientePlace, DurmientePlaceDocument } from 'src/schema/places/durmiente-places.schema';
 import { DurmienteRegion, DurmienteRegionDocument } from 'src/schema/regions/durmiente-regions.schema';
+import {
+  buildDmVisibilityFilter,
+  canUserAccessDmItem,
+  parseBooleanFlag,
+} from '../shared/utils/dm-visibility.util';
 
-const INITIAL_FIELDS = '_id id name description type x y imageUrl iconSize';
+const INITIAL_FIELDS = '_id id name description type x y imageUrl iconSize isPrivate ownerUserId';
 
 export class PlacesService implements OnModuleInit {
   constructor(
@@ -18,11 +23,25 @@ export class PlacesService implements OnModuleInit {
     @InjectModel(DurmienteRegion.name) private durmienteRegionModel: Model<DurmienteRegionDocument>,
   ) { }
 
-  private async getModelForId(id: string): Promise<Model<any>> {
-    if (await this.placeModel.exists({ _id: id })) return this.placeModel;
-    if (await this.durmientePlaceModel.exists({ _id: id })) return this.durmientePlaceModel;
-    if (await this.regionModel.exists({ _id: id })) return this.regionModel;
-    if (await this.durmienteRegionModel.exists({ _id: id })) return this.durmienteRegionModel;
+  private async getAccessibleModelAndDoc(
+    id: string,
+    viewerUserId?: string,
+  ): Promise<{ model: Model<any>; doc: any }> {
+    const candidates: Model<any>[] = [
+      this.placeModel,
+      this.durmientePlaceModel,
+      this.regionModel,
+      this.durmienteRegionModel,
+    ];
+    for (const model of candidates) {
+      const doc: any = await model.findById(id).lean().exec();
+      if (doc) {
+        if (!canUserAccessDmItem(doc, viewerUserId)) {
+          throw new NotFoundException('Place or Region not found');
+        }
+        return { model, doc };
+      }
+    }
     throw new NotFoundException('Place or Region not found');
   }
 
@@ -95,7 +114,7 @@ export class PlacesService implements OnModuleInit {
           const val = details.legendaryCreatures.trim();
           update.$set['details.legendaryCreatures'] = val ? [{ name: 'Amenaza Legendaria Registrada', description: val }] : [];
         }
-        
+
         if (typeof details?.updates === 'string') {
           const val = details.updates.trim();
           update.$set['details.updates'] = val ? [{ name: 'Registro Antiguo', description: val }] : [];
@@ -115,64 +134,106 @@ export class PlacesService implements OnModuleInit {
     }
   }
 
-  async create(createPlaceDto: Partial<Place>): Promise<Place> {
-    const newPlace = new this.placeModel(createPlaceDto);
+  async create(createPlaceDto: Partial<Place>, ownerUserId?: string): Promise<Place> {
+    const isPrivate = Boolean(parseBooleanFlag(createPlaceDto.isPrivate) ?? false);
+    const newPlace = new this.placeModel({
+      ...createPlaceDto,
+      isPrivate,
+      ownerUserId: isPrivate && ownerUserId ? String(ownerUserId) : null,
+    });
     return newPlace.save();
   }
 
-  async findAll(): Promise<Place[]> {
+  async findAll(viewerUserId?: string): Promise<Place[]> {
     return this.placeModel
-      .find({}, INITIAL_FIELDS)
+      .find(buildDmVisibilityFilter(viewerUserId), INITIAL_FIELDS)
       .lean()
       .exec();
   }
 
-  async findOneDetails(id: string): Promise<Place> {
+  async findOneDetails(id: string, viewerUserId?: string): Promise<Place> {
     const place = await this.placeModel
       .findOne({ id })
       .populate('details.npcs')
       .lean()
       .exec();
 
-    if (!place) throw new NotFoundException('Place not found');
+    if (!place || !canUserAccessDmItem(place, viewerUserId)) {
+      throw new NotFoundException('Place not found');
+    }
 
     return place;
   }
 
-  async findOneDetailsById(_id: string): Promise<any> {
+  async findOneDetailsById(_id: string, viewerUserId?: string): Promise<any> {
     const place = await this.placeModel
       .findById(_id)
       .populate('details.npcs')
       .lean()
       .exec();
 
-    if (place) return place;
+    if (place) {
+      if (!canUserAccessDmItem(place, viewerUserId)) throw new NotFoundException('Place/Region not found');
+      return place;
+    }
 
     const durmientePlace = await this.durmientePlaceModel.findById(_id).populate('details.npcs').lean().exec();
-    if (durmientePlace) return durmientePlace;
+    if (durmientePlace) {
+      if (!canUserAccessDmItem(durmientePlace, viewerUserId)) throw new NotFoundException('Place/Region not found');
+      return durmientePlace;
+    }
 
     const region = await this.regionModel
       .findById(_id)
       .lean()
       .exec();
-      
-    if (region) return region;
+
+    if (region) {
+      if (!canUserAccessDmItem(region, viewerUserId)) throw new NotFoundException('Place/Region not found');
+      return region;
+    }
 
     const durmienteRegion = await this.durmienteRegionModel.findById(_id).lean().exec();
-    if (durmienteRegion) return durmienteRegion;
+    if (durmienteRegion) {
+      if (!canUserAccessDmItem(durmienteRegion, viewerUserId)) throw new NotFoundException('Place/Region not found');
+      return durmienteRegion;
+    }
 
     throw new NotFoundException('Place/Region not found');
   }
 
-  async update(id: string, updatePlaceDto: Partial<Place>): Promise<any> {
-    const model = await this.getModelForId(id);
-    return model.findByIdAndUpdate(id, updatePlaceDto, {
+  async update(id: string, updatePlaceDto: Partial<Place>, viewerUserId?: string): Promise<any> {
+    const { model, doc } = await this.getAccessibleModelAndDoc(id, viewerUserId);
+    const payload: Record<string, any> = { ...updatePlaceDto };
+    delete payload.ownerUserId;
+
+    const parsedPrivate = parseBooleanFlag(payload.isPrivate);
+    if (parsedPrivate !== undefined) {
+      payload.isPrivate = parsedPrivate;
+      if (parsedPrivate) {
+        payload.ownerUserId = doc.ownerUserId || (viewerUserId ? String(viewerUserId) : null);
+      }
+    } else {
+      delete payload.isPrivate;
+    }
+
+    return model.findByIdAndUpdate(id, payload, {
       new: true,
     }).exec();
   }
 
-  async updateDescriptionHtml(id: string, descriptionHtml: string) {
-    const model = await this.getModelForId(id);
+  async publish(id: string, viewerUserId?: string): Promise<any> {
+    const { model } = await this.getAccessibleModelAndDoc(id, viewerUserId);
+    const updated = await model
+      .findByIdAndUpdate(id, { $set: { isPrivate: false } }, { new: true })
+      .lean()
+      .exec();
+    if (!updated) throw new NotFoundException('Place or Region not found');
+    return updated;
+  }
+
+  async updateDescriptionHtml(id: string, descriptionHtml: string, viewerUserId?: string) {
+    const { model } = await this.getAccessibleModelAndDoc(id, viewerUserId);
     const place = await model.findByIdAndUpdate(
       id,
       { $set: { 'details.descriptionHtml': descriptionHtml } },
@@ -182,8 +243,8 @@ export class PlacesService implements OnModuleInit {
     return { ok: true };
   }
 
-  async updateImage(id: string, imageUrl: string) {
-    const model = await this.getModelForId(id);
+  async updateImage(id: string, imageUrl: string, viewerUserId?: string) {
+    const { model } = await this.getAccessibleModelAndDoc(id, viewerUserId);
     const place = await model.findByIdAndUpdate(
       id,
       { $set: { 'imageUrl': imageUrl } },
@@ -193,14 +254,18 @@ export class PlacesService implements OnModuleInit {
     return place;
   }
 
-  async remove(id: string): Promise<Place> {
+  async remove(id: string, viewerUserId?: string): Promise<Place> {
+    const existing = await this.placeModel.findById(id).lean().exec();
+    if (!existing || !canUserAccessDmItem(existing, viewerUserId)) {
+      throw new NotFoundException('Place not found');
+    }
     return this.placeModel.findByIdAndDelete(id).exec();
   }
 
   // --- GENERIC SUB-ITEM HANDLERS ---
 
-  async addSubItem(placeId: string, category: string, dto: { name?: string; description?: string; imageUrl?: string }) {
-    const model = await this.getModelForId(placeId);
+  async addSubItem(placeId: string, category: string, dto: { name?: string; description?: string; imageUrl?: string }, viewerUserId?: string) {
+    const { model } = await this.getAccessibleModelAndDoc(placeId, viewerUserId);
     const update: any = { $push: {} };
     update.$push[`details.${category}`] = {
       $each: [dto],
@@ -212,11 +277,11 @@ export class PlacesService implements OnModuleInit {
     return list[list.length - 1];
   }
 
-  async updateSubItem(placeId: string, category: string, itemId: string, dto: { name?: string; description?: string; imageUrl?: string }) {
+  async updateSubItem(placeId: string, category: string, itemId: string, dto: { name?: string; description?: string; imageUrl?: string }, viewerUserId?: string) {
     if (!Types.ObjectId.isValid(itemId)) {
       throw new BadRequestException('Invalid item id');
     }
-    const model = await this.getModelForId(placeId);
+    const { model } = await this.getAccessibleModelAndDoc(placeId, viewerUserId);
     const query: any = { _id: new Types.ObjectId(placeId) };
     query[`details.${category}._id`] = new Types.ObjectId(itemId);
 
@@ -230,11 +295,11 @@ export class PlacesService implements OnModuleInit {
     return ((place.details as any)[category] as any[]).find((i: any) => i._id.toString() === itemId);
   }
 
-  async deleteSubItem(placeId: string, category: string, itemId: string) {
+  async deleteSubItem(placeId: string, category: string, itemId: string, viewerUserId?: string) {
     if (!Types.ObjectId.isValid(itemId)) {
       throw new BadRequestException('Invalid item id');
     }
-    const model = await this.getModelForId(placeId);
+    const { model } = await this.getAccessibleModelAndDoc(placeId, viewerUserId);
     const update: any = { $pull: {} };
     update.$pull[`details.${category}`] = { _id: new Types.ObjectId(itemId) };
     const place = await model.findByIdAndUpdate(placeId, update, { new: true });
@@ -242,11 +307,11 @@ export class PlacesService implements OnModuleInit {
     return { ok: true };
   }
 
-  async addNpc(placeId: string, dto: any) {
+  async addNpc(placeId: string, dto: any, viewerUserId?: string) {
+    const { model } = await this.getAccessibleModelAndDoc(placeId, viewerUserId);
     const npc = new this.npcModel({ ...dto, placeId: new Types.ObjectId(placeId) });
     const created = await npc.save();
 
-    const model = await this.getModelForId(placeId);
     const place = await model.findByIdAndUpdate(
       placeId,
       { $push: { 'details.npcs': created._id } },
@@ -259,9 +324,10 @@ export class PlacesService implements OnModuleInit {
     return populatedNpcs.find((n: any) => n._id.toString() === created._id.toString());
   }
 
-  async updateNpc(placeId: string, npcId: string, dto: any) {
+  async updateNpc(placeId: string, npcId: string, dto: any, viewerUserId?: string) {
     if (!Types.ObjectId.isValid(npcId)) throw new BadRequestException('Invalid npc id');
-    
+    const { model } = await this.getAccessibleModelAndDoc(placeId, viewerUserId);
+
     const updated = await this.npcModel.findByIdAndUpdate(
       npcId,
       { $set: dto },
@@ -269,18 +335,17 @@ export class PlacesService implements OnModuleInit {
     );
     if (!updated) throw new NotFoundException('NPC not found');
 
-    const model = await this.getModelForId(placeId);
     const place = await model.findById(placeId).populate('details.npcs');
     const populatedNpcs: any[] = place?.details?.npcs || [];
     return populatedNpcs.find((n: any) => n._id.toString() === npcId);
   }
 
-  async deleteNpc(placeId: string, npcId: string) {
+  async deleteNpc(placeId: string, npcId: string, viewerUserId?: string) {
     if (!Types.ObjectId.isValid(npcId)) throw new BadRequestException('Invalid npc id');
+    const { model } = await this.getAccessibleModelAndDoc(placeId, viewerUserId);
 
     await this.npcModel.findByIdAndDelete(npcId);
 
-    const model = await this.getModelForId(placeId);
     const place = await model.findByIdAndUpdate(
       placeId,
       { $pull: { 'details.npcs': new Types.ObjectId(npcId) } },

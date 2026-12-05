@@ -23,10 +23,10 @@ export class DurmienteRoad {
   @Prop({ required: false, default: '' })
   description?: string;
 
-  @Prop({ required: true, default: '#c29b61' })
+  @Prop({ required: true, default: '#5c3d28' })
   color: string;
 
-  @Prop({ required: false, default: 3.5 })
+  @Prop({ required: false, default: 1.3 })
   width?: number;
 
   @Prop({ required: false, enum: ['solid', 'dashed', 'dotted'], default: 'dashed' })
@@ -34,6 +34,12 @@ export class DurmienteRoad {
 
   @Prop({ type: [RoadPointSchema], required: true, default: [] })
   points: RoadPoint[];
+
+  @Prop({ required: false, default: false })
+  isPrivate?: boolean;
+
+  @Prop({ required: false, default: null, index: true })
+  ownerUserId?: string | null;
 }
 
 export const DurmienteRoadSchema = SchemaFactory.createForClass(DurmienteRoad);

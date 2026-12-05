@@ -53,6 +53,12 @@ export class DurmientePlace {
   @Prop({ type: [TerrainStampSchema], required: false, default: undefined })
   stamps?: TerrainStamp[];
 
+  @Prop({ required: false, default: false })
+  isPrivate?: boolean;
+
+  @Prop({ required: false, default: null, index: true })
+  ownerUserId?: string | null;
+
   @Prop({ type: PlaceDetailsSchema, default: () => ({}) })
   details?: PlaceDetails;
 }

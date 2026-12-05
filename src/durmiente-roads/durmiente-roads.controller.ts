@@ -6,36 +6,47 @@ import {
   Delete,
   Param,
   Body,
+  Req,
 } from '@nestjs/common';
 import { DurmienteRoadsService } from './durmiente-roads.service';
 import { CreateRoadDto, UpdateRoadDto } from './dto/create-road.dto';
 
 @Controller('durmiente-roads')
 export class DurmienteRoadsController {
-  constructor(private readonly roadsService: DurmienteRoadsService) {}
+  constructor(private readonly roadsService: DurmienteRoadsService) { }
 
   @Post()
-  create(@Body() dto: CreateRoadDto) {
-    return this.roadsService.create(dto);
+  create(@Body() dto: CreateRoadDto, @Req() req: any) {
+    return this.roadsService.create(dto, req.user?.userId);
+  }
+
+  @Post('publish-all')
+  publishAll(@Req() req: any) {
+    return this.roadsService.publishAllByOwner(req.user?.userId);
   }
 
   @Get()
-  findAll() {
-    return this.roadsService.findAll();
+  findAll(@Req() req: any) {
+    return this.roadsService.findAll(req.user?.userId);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.roadsService.findOne(id);
+  findOne(@Param('id') id: string, @Req() req: any) {
+    return this.roadsService.findOne(id, req.user?.userId);
+  }
+
+  @Patch(':id/publish')
+  publish(@Param('id') id: string, @Req() req: any) {
+    return this.roadsService.publish(id, req.user?.userId);
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() dto: UpdateRoadDto) {
-    return this.roadsService.update(id, dto);
+  update(@Param('id') id: string, @Body() dto: UpdateRoadDto, @Req() req: any) {
+    return this.roadsService.update(id, dto, req.user?.userId);
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.roadsService.remove(id);
+  remove(@Param('id') id: string, @Req() req: any) {
+    return this.roadsService.remove(id, req.user?.userId);
   }
 }

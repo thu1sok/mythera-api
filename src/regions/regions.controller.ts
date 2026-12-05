@@ -6,6 +6,7 @@ import {
   Delete,
   Param,
   Body,
+  Req,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
@@ -19,12 +20,13 @@ export class RegionsController {
   constructor(
     private readonly regionsService: RegionsService,
     private readonly cloudinaryService: CloudinaryService,
-  ) {}
+  ) { }
 
   @Post()
   @UseInterceptors(FileInterceptor('file'))
   async create(
     @Body() dto: CreateRegionDto,
+    @Req() req: any,
     @UploadedFile() file?: Express.Multer.File,
   ) {
     let imageUrl: string | undefined;
@@ -38,17 +40,22 @@ export class RegionsController {
     if ((dto as any).fillOpacity !== undefined) {
       (dto as any).fillOpacity = parseFloat((dto as any).fillOpacity);
     }
-    return this.regionsService.create(dto, imageUrl);
+    return this.regionsService.create(dto, imageUrl, req.user?.userId);
   }
 
   @Get()
-  findAll() {
-    return this.regionsService.findAll();
+  findAll(@Req() req: any) {
+    return this.regionsService.findAll(req.user?.userId);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.regionsService.findOne(id);
+  findOne(@Param('id') id: string, @Req() req: any) {
+    return this.regionsService.findOne(id, req.user?.userId);
+  }
+
+  @Patch(':id/publish')
+  publish(@Param('id') id: string, @Req() req: any) {
+    return this.regionsService.publish(id, req.user?.userId);
   }
 
   @Patch(':id')
@@ -56,6 +63,7 @@ export class RegionsController {
   async update(
     @Param('id') id: string,
     @Body() dto: Partial<CreateRegionDto>,
+    @Req() req: any,
     @UploadedFile() file?: Express.Multer.File,
   ) {
     let imageUrl: string | undefined;
@@ -68,11 +76,11 @@ export class RegionsController {
     if ((dto as any).fillOpacity !== undefined) {
       (dto as any).fillOpacity = parseFloat((dto as any).fillOpacity);
     }
-    return this.regionsService.update(id, dto, imageUrl);
+    return this.regionsService.update(id, dto, imageUrl, req.user?.userId);
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.regionsService.remove(id);
+  remove(@Param('id') id: string, @Req() req: any) {
+    return this.regionsService.remove(id, req.user?.userId);
   }
 }

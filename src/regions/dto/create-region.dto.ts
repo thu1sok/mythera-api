@@ -1,5 +1,6 @@
-import { IsArray, IsIn, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
 import { Type, Transform, plainToInstance } from 'class-transformer';
+import { parseBooleanFlag } from '../../shared/utils/dm-visibility.util';
 
 export class RegionPointDto {
   @IsNumber()
@@ -40,6 +41,11 @@ export class CreateRegionDto {
   @Transform(({ value }) => (value === undefined ? undefined : Number(value)))
   @IsNumber()
   fillOpacity?: number;
+
+  @IsOptional()
+  @Transform(({ value }) => parseBooleanFlag(value))
+  @IsBoolean()
+  isPrivate?: boolean;
 
   @Transform(({ value }) => {
     let parsed = value;

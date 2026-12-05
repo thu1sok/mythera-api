@@ -34,6 +34,12 @@ export class Region {
   @Prop({ type: [RegionPointSchema], required: true, default: [] })
   points: RegionPoint[];
 
+  @Prop({ required: false, default: false })
+  isPrivate?: boolean;
+
+  @Prop({ required: false, default: null, index: true })
+  ownerUserId?: string | null;
+
   @Prop({ type: PlaceDetailsSchema, required: false, default: () => ({}) })
   details?: PlaceDetails;
 }

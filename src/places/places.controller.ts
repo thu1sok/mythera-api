@@ -1,10 +1,25 @@
-import { Controller, Get, Post, Body, Param, Patch, Delete, UseInterceptors, UploadedFile, BadRequestException } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Param,
+  Patch,
+  Delete,
+  Req,
+  UseInterceptors,
+  UploadedFile,
+  BadRequestException,
+} from '@nestjs/common';
 import { PlacesService } from './places.service';
 import { Place } from 'src/schema/places/places.schema';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { CloudinaryService } from 'src/shared/services/cloudinary.service';
 import { UpdatePlaceDescriptionDto } from './dtos/update-place-description.dto';
-import { AddNamedDescriptionDto, UpdateNamedDescriptionDto } from './dtos/update-place-named-description.dto';
+import {
+  AddNamedDescriptionDto,
+  UpdateNamedDescriptionDto,
+} from './dtos/update-place-named-description.dto';
 import { CreatePlaceDto } from './dtos/create-place.dto';
 import { UpdatePlaceDto } from './dtos/update-place.dto';
 
@@ -12,30 +27,39 @@ import { UpdatePlaceDto } from './dtos/update-place.dto';
 export class PlacesController {
   constructor(
     private readonly cloudinaryService: CloudinaryService,
-    private readonly placesService: PlacesService
+    private readonly placesService: PlacesService,
   ) { }
 
   @Post()
   @UseInterceptors(FileInterceptor('file'))
   async uploadFile(
     @UploadedFile() file: Express.Multer.File,
-    @Body() placeData: CreatePlaceDto
+    @Body() placeData: CreatePlaceDto,
+    @Req() req: any,
   ) {
-    const imageUrl = await this.cloudinaryService.uploadImage(file);
-
-    const newPlace = await this.placesService.create({ ...placeData, imageUrl });
+    const imageUrl = file ? await this.cloudinaryService.uploadImage(file) : undefined;
+    const newPlace = await this.placesService.create(
+      { ...placeData, imageUrl },
+      req.user?.userId,
+    );
 
     return { message: 'Lugar creado exitosamente', place: newPlace };
   }
 
   @Get()
-  async findAll() {
-    return this.placesService.findAll();
+  async findAll(@Req() req: any) {
+    return this.placesService.findAll(req.user?.userId);
   }
 
   @Get('details/:id')
-  async findOne(@Param('id') id: string) {
-    return this.placesService.findOneDetailsById(id);
+  async findOne(@Param('id') id: string, @Req() req: any) {
+    return this.placesService.findOneDetailsById(id, req.user?.userId);
+  }
+
+  @Patch(':id/publish')
+  async publish(@Param('id') id: string, @Req() req: any) {
+    const updated = await this.placesService.publish(id, req.user?.userId);
+    return { message: 'Lugar publicado para todos', place: updated };
   }
 
   @Patch(':id')
@@ -43,7 +67,8 @@ export class PlacesController {
   async update(
     @Param('id') id: string,
     @UploadedFile() file: Express.Multer.File,
-    @Body() updatePlaceDto: UpdatePlaceDto
+    @Body() updatePlaceDto: UpdatePlaceDto,
+    @Req() req: any,
   ) {
     const payload: Partial<Place> = { ...updatePlaceDto };
 
@@ -52,7 +77,7 @@ export class PlacesController {
       payload.imageUrl = imageUrl;
     }
 
-    const updated = await this.placesService.update(id, payload);
+    const updated = await this.placesService.update(id, payload, req.user?.userId);
     return { message: 'Lugar actualizado', place: updated };
   }
 
@@ -61,19 +86,20 @@ export class PlacesController {
   async updateImage(
     @Param('id') id: string,
     @UploadedFile() file: Express.Multer.File,
+    @Req() req: any,
   ) {
     if (!file) {
       throw new BadRequestException('No file provided');
     }
 
     const imageUrl = await this.cloudinaryService.uploadImage(file);
-    const updated = await this.placesService.updateImage(id, imageUrl);
+    const updated = await this.placesService.updateImage(id, imageUrl, req.user?.userId);
     return { message: 'Imagen actualizada', place: updated };
   }
 
   @Delete(':id')
-  async remove(@Param('id') id: string) {
-    await this.placesService.remove(id);
+  async remove(@Param('id') id: string, @Req() req: any) {
+    await this.placesService.remove(id, req.user?.userId);
     return { message: 'Lugar eliminado' };
   }
 
@@ -81,8 +107,9 @@ export class PlacesController {
   updateDescription(
     @Param('id') id: string,
     @Body() dto: UpdatePlaceDescriptionDto,
+    @Req() req: any,
   ) {
-    return this.placesService.updateDescriptionHtml(id, dto.descriptionHtml);
+    return this.placesService.updateDescriptionHtml(id, dto.descriptionHtml, req.user?.userId);
   }
 
   // --- GENERIC SUB-ITEM ENDPOINTS ---
@@ -93,13 +120,14 @@ export class PlacesController {
     @Param('id') id: string,
     @Param('category') category: string,
     @Body() dto: AddNamedDescriptionDto,
-    @UploadedFile() file: Express.Multer.File
+    @UploadedFile() file: Express.Multer.File,
+    @Req() req: any,
   ) {
     let imageUrl: string | undefined;
     if (file) {
       imageUrl = await this.cloudinaryService.uploadImage(file);
     }
-    return this.placesService.addSubItem(id, category, { ...dto, imageUrl });
+    return this.placesService.addSubItem(id, category, { ...dto, imageUrl }, req.user?.userId);
   }
 
   @Patch(':id/:category/:itemId')
@@ -109,22 +137,30 @@ export class PlacesController {
     @Param('category') category: string,
     @Param('itemId') itemId: string,
     @Body() dto: UpdateNamedDescriptionDto,
-    @UploadedFile() file: Express.Multer.File
+    @UploadedFile() file: Express.Multer.File,
+    @Req() req: any,
   ) {
     let imageUrl: string | undefined;
     if (file) {
       imageUrl = await this.cloudinaryService.uploadImage(file);
     }
-    return this.placesService.updateSubItem(id, category, itemId, { ...dto, imageUrl });
+    return this.placesService.updateSubItem(
+      id,
+      category,
+      itemId,
+      { ...dto, imageUrl },
+      req.user?.userId,
+    );
   }
 
   @Delete(':id/:category/:itemId')
   deleteSubItem(
     @Param('id') id: string,
     @Param('category') category: string,
-    @Param('itemId') itemId: string
+    @Param('itemId') itemId: string,
+    @Req() req: any,
   ) {
-    return this.placesService.deleteSubItem(id, category, itemId);
+    return this.placesService.deleteSubItem(id, category, itemId, req.user?.userId);
   }
 
   @Patch(':id/npcs')
@@ -133,6 +169,7 @@ export class PlacesController {
     @Param('id') id: string,
     @Body() dto: any,
     @UploadedFile() file: Express.Multer.File,
+    @Req() req: any,
   ) {
     let imageUrl: string | undefined;
     if (file) {
@@ -142,7 +179,7 @@ export class PlacesController {
     const payload = { ...dto };
     if (imageUrl) payload.imageUrl = imageUrl;
 
-    return this.placesService.addNpc(id, payload);
+    return this.placesService.addNpc(id, payload, req.user?.userId);
   }
 
   @Patch(':id/npcs/:npcId')
@@ -152,6 +189,7 @@ export class PlacesController {
     @Param('npcId') npcId: string,
     @Body() dto: any,
     @UploadedFile() file: Express.Multer.File,
+    @Req() req: any,
   ) {
     let imageUrl: string | undefined;
     if (file) {
@@ -161,11 +199,11 @@ export class PlacesController {
     const payload = { ...dto };
     if (imageUrl) payload.imageUrl = imageUrl;
 
-    return this.placesService.updateNpc(id, npcId, payload);
+    return this.placesService.updateNpc(id, npcId, payload, req.user?.userId);
   }
 
   @Delete(':id/npcs/:npcId')
-  deleteNpc(@Param('id') id: string, @Param('npcId') npcId: string) {
-    return this.placesService.deleteNpc(id, npcId);
+  deleteNpc(@Param('id') id: string, @Param('npcId') npcId: string, @Req() req: any) {
+    return this.placesService.deleteNpc(id, npcId, req.user?.userId);
   }
 }

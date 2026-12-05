@@ -1,18 +1,35 @@
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PassportStrategy } from '@nestjs/passport';
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { UsersService } from '../users/users.service';
+import { getEffectiveUserStatus } from '../users/schemas/user.schema';
+import { getJwtSecret } from './jwt.constants';
+import { toPublicAuthUser } from './auth.service';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor() {
+  constructor(private usersService: UsersService) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: 'MYTHERA_A_SUPER_SECRET_KEY_12345!', 
+      secretOrKey: getJwtSecret(),
     });
   }
 
   async validate(payload: any) {
-    return { userId: payload.sub, username: payload.username };
+    if (!payload?.sub) {
+      throw new UnauthorizedException();
+    }
+
+    const user = await this.usersService.findById(String(payload.sub));
+    if (!user || getEffectiveUserStatus(user) !== 'active') {
+      throw new UnauthorizedException();
+    }
+
+    const publicUser = toPublicAuthUser(user);
+    return {
+      userId: publicUser.id,
+      ...publicUser,
+    };
   }
 }

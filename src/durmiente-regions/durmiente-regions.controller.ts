@@ -6,6 +6,7 @@ import {
   Delete,
   Param,
   Body,
+  Req,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
@@ -35,68 +36,80 @@ export class DurmienteRegionsController {
   )
   async create(
     @Body() dto: CreateRegionDto,
+    @Req() req: any,
     @UploadedFiles() files?: RegionUploadFiles,
   ) {
     let imageUrl: string | undefined;
-      let uploadedEmblemUrl: string | undefined;
+    let uploadedEmblemUrl: string | undefined;
 
-      if (files?.file?.[0]) {
-        imageUrl = await this.cloudinaryService.uploadImage(files.file[0]);
-      }
-      if (files?.emblem?.[0]) {
-        uploadedEmblemUrl = await this.cloudinaryService.uploadImage(files.emblem[0]);
-      }
-      if (typeof (dto as any).points === 'string') {
-        (dto as any).points = JSON.parse((dto as any).points);
-      }
-      if ((dto as any).fillOpacity !== undefined) {
-        (dto as any).fillOpacity = parseFloat((dto as any).fillOpacity);
-      }
-      return this.regionsService.create(dto, imageUrl, uploadedEmblemUrl);
+    if (files?.file?.[0]) {
+      imageUrl = await this.cloudinaryService.uploadImage(files.file[0]);
     }
-
-    @Get()
-    findAll() {
-      return this.regionsService.findAll();
+    if (files?.emblem?.[0]) {
+      uploadedEmblemUrl = await this.cloudinaryService.uploadImage(files.emblem[0]);
     }
-
-    @Get(':id')
-    findOne(@Param('id') id: string) {
-      return this.regionsService.findOne(id);
+    if (typeof (dto as any).points === 'string') {
+      (dto as any).points = JSON.parse((dto as any).points);
     }
-
-    @Patch(':id')
-    @UseInterceptors(
-      FileFieldsInterceptor([
-        { name: 'file', maxCount: 1 },
-        { name: 'emblem', maxCount: 1 },
-      ]),
-    )
-    async update(
-      @Param('id') id: string,
-      @Body() dto: Partial<CreateRegionDto>,
-      @UploadedFiles() files ?: RegionUploadFiles,
-    ) {
-      let imageUrl: string | undefined;
-        let uploadedEmblemUrl: string | undefined;
-
-        if (files?.file?.[0]) {
-          imageUrl = await this.cloudinaryService.uploadImage(files.file[0]);
-        }
-        if (files?.emblem?.[0]) {
-          uploadedEmblemUrl = await this.cloudinaryService.uploadImage(files.emblem[0]);
-        }
-        if (typeof (dto as any).points === 'string') {
-          (dto as any).points = JSON.parse((dto as any).points);
-        }
-        if ((dto as any).fillOpacity !== undefined) {
-          (dto as any).fillOpacity = parseFloat((dto as any).fillOpacity);
-        }
-        return this.regionsService.update(id, dto, imageUrl, uploadedEmblemUrl);
-      }
-
-      @Delete(':id')
-      remove(@Param('id') id: string) {
-        return this.regionsService.remove(id);
-      }
+    if ((dto as any).fillOpacity !== undefined) {
+      (dto as any).fillOpacity = parseFloat((dto as any).fillOpacity);
     }
+    return this.regionsService.create(dto, imageUrl, uploadedEmblemUrl, req.user?.userId);
+  }
+
+  @Post('publish-all')
+  publishAll(@Req() req: any) {
+    return this.regionsService.publishAllByOwner(req.user?.userId);
+  }
+
+  @Get()
+  findAll(@Req() req: any) {
+    return this.regionsService.findAll(req.user?.userId);
+  }
+
+  @Get(':id')
+  findOne(@Param('id') id: string, @Req() req: any) {
+    return this.regionsService.findOne(id, req.user?.userId);
+  }
+
+  @Patch(':id/publish')
+  publish(@Param('id') id: string, @Req() req: any) {
+    return this.regionsService.publish(id, req.user?.userId);
+  }
+
+  @Patch(':id')
+  @UseInterceptors(
+    FileFieldsInterceptor([
+      { name: 'file', maxCount: 1 },
+      { name: 'emblem', maxCount: 1 },
+    ]),
+  )
+  async update(
+    @Param('id') id: string,
+    @Body() dto: Partial<CreateRegionDto>,
+    @Req() req: any,
+    @UploadedFiles() files?: RegionUploadFiles,
+  ) {
+    let imageUrl: string | undefined;
+    let uploadedEmblemUrl: string | undefined;
+
+    if (files?.file?.[0]) {
+      imageUrl = await this.cloudinaryService.uploadImage(files.file[0]);
+    }
+    if (files?.emblem?.[0]) {
+      uploadedEmblemUrl = await this.cloudinaryService.uploadImage(files.emblem[0]);
+    }
+    if (typeof (dto as any).points === 'string') {
+      (dto as any).points = JSON.parse((dto as any).points);
+    }
+    if ((dto as any).fillOpacity !== undefined) {
+      (dto as any).fillOpacity = parseFloat((dto as any).fillOpacity);
+    }
+    return this.regionsService.update(id, dto, imageUrl, uploadedEmblemUrl, req.user?.userId);
+  }
+
+  @Delete(':id')
+  remove(@Param('id') id: string, @Req() req: any) {
+    return this.regionsService.remove(id, req.user?.userId);
+  }
+}

@@ -75,6 +75,12 @@ export class Place {
   @Prop({ required: false })
   iconSize?: string;
 
+  @Prop({ required: false, default: false })
+  isPrivate?: boolean;
+
+  @Prop({ required: false, default: null, index: true })
+  ownerUserId?: string | null;
+
   @Prop({ type: PlaceDetailsSchema, default: {} })
   details?: PlaceDetails;
 }

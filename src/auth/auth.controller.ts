@@ -1,10 +1,26 @@
-import { Controller, Post, Body, UnauthorizedException, HttpCode, HttpStatus } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Req,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { Public } from './public.decorator';
+import { GoogleAuthDto } from './dto/google-auth.dto';
 
 @Controller('auth')
 export class AuthController {
   constructor(private authService: AuthService) {}
+
+  @Public()
+  @Get('config')
+  getAuthConfig() {
+    return this.authService.getPublicAuthConfig();
+  }
 
   @Public()
   @HttpCode(HttpStatus.OK)
@@ -14,6 +30,24 @@ export class AuthController {
     if (!user) {
       throw new UnauthorizedException();
     }
-    return this.authService.login(user, signInDto.rememberMe);
+    return this.authService.login(user, Boolean(signInDto.rememberMe));
+  }
+
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @Post('google')
+  async loginWithGoogle(@Body() googleAuthDto: GoogleAuthDto) {
+    return this.authService.authenticateWithGoogle(
+      {
+        credential: googleAuthDto.credential,
+        accessToken: googleAuthDto.accessToken,
+      },
+      Boolean(googleAuthDto.rememberMe),
+    );
+  }
+
+  @Get('me')
+  getCurrentUser(@Req() req: any) {
+    return req.user;
   }
 }
