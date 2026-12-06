@@ -22,6 +22,7 @@ import {
 } from './dtos/update-place-named-description.dto';
 import { CreatePlaceDto } from './dtos/create-place.dto';
 import { UpdatePlaceDto } from './dtos/update-place.dto';
+import { UpdateDmNotesDto } from '../shared/dtos/update-dm-notes.dto';
 
 @Controller('places')
 export class PlacesController {
@@ -110,6 +111,16 @@ export class PlacesController {
     @Req() req: any,
   ) {
     return this.placesService.updateDescriptionHtml(id, dto.descriptionHtml, req.user?.userId);
+  }
+
+  @Patch(':id/dm-notes')
+  async updateDmNotes(
+    @Param('id') id: string,
+    @Body() dto: UpdateDmNotesDto,
+    @Req() req: any,
+  ) {
+    const updated = await this.placesService.updateDmNotes(id, dto.dmNotes, req.user?.userId);
+    return { message: 'Notas del DM actualizadas', place: updated, dmNotes: updated.dmNotes };
   }
 
   // --- GENERIC SUB-ITEM ENDPOINTS ---

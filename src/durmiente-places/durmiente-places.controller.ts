@@ -19,6 +19,7 @@ import { CreatePlaceDto } from '../places/dtos/create-place.dto';
 import { UpdatePlaceDto } from '../places/dtos/update-place.dto';
 import { UpdatePlaceDescriptionDto } from '../places/dtos/update-place-description.dto';
 import { AddNamedDescriptionDto } from '../places/dtos/update-place-named-description.dto';
+import { UpdateDmNotesDto } from '../shared/dtos/update-dm-notes.dto';
 
 @Controller('durmiente-places')
 export class DurmientePlacesController {
@@ -129,6 +130,20 @@ export class DurmientePlacesController {
       dto.descriptionHtml,
       req.user?.userId,
     );
+  }
+
+  @Patch(':id/dm-notes')
+  async updateDmNotes(
+    @Param('id') id: string,
+    @Body() dto: UpdateDmNotesDto,
+    @Req() req: any,
+  ) {
+    const updated = await this.durmientePlacesService.updateDmNotes(
+      id,
+      dto.dmNotes,
+      req.user?.userId,
+    );
+    return { message: 'Notas del DM actualizadas', place: updated, dmNotes: updated.dmNotes };
   }
 
   @Patch(':id/:category')

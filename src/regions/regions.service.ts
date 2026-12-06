@@ -4,7 +4,11 @@ import { Model } from 'mongoose';
 import { Region, RegionDocument } from 'src/schema/regions/regions.schema';
 import { CreateRegionDto } from './dto/create-region.dto';
 import {
+  attachViewerDmNotes,
+  attachViewerDmNotesList,
+  buildDmNotesUpdateOps,
   buildDmVisibilityFilter,
+  buildInitialDmNotesMap,
   canUserAccessDmItem,
   parseBooleanFlag,
 } from '../shared/utils/dm-visibility.util';
@@ -19,27 +23,31 @@ export class RegionsService {
     dto: CreateRegionDto,
     imageUrl?: string,
     ownerUserId?: string,
-  ): Promise<Region> {
+  ): Promise<any> {
     const isPrivate = Boolean(parseBooleanFlag(dto.isPrivate) ?? false);
+    const { dmNotes, dmNotesByUser: _ignoredMap, ...rest } = dto as any;
     const region = new this.regionModel({
-      ...dto,
+      ...rest,
       imageUrl,
       isPrivate,
       ownerUserId: isPrivate && ownerUserId ? String(ownerUserId) : null,
+      dmNotesByUser: buildInitialDmNotesMap(dmNotes, ownerUserId),
     });
-    return region.save();
+    const saved = await region.save();
+    return attachViewerDmNotes(saved, ownerUserId);
   }
 
-  async findAll(viewerUserId?: string): Promise<Region[]> {
-    return this.regionModel.find(buildDmVisibilityFilter(viewerUserId)).lean().exec();
+  async findAll(viewerUserId?: string): Promise<any[]> {
+    const docs = await this.regionModel.find(buildDmVisibilityFilter(viewerUserId)).lean().exec();
+    return attachViewerDmNotesList(docs, viewerUserId);
   }
 
-  async findOne(id: string, viewerUserId?: string): Promise<Region> {
+  async findOne(id: string, viewerUserId?: string): Promise<any> {
     const region = await this.regionModel.findById(id).lean().exec();
     if (!region || !canUserAccessDmItem(region, viewerUserId)) {
       throw new NotFoundException('Region not found');
     }
-    return region;
+    return attachViewerDmNotes(region, viewerUserId);
   }
 
   async update(
@@ -47,14 +55,17 @@ export class RegionsService {
     dto: Partial<CreateRegionDto>,
     imageUrl?: string,
     viewerUserId?: string,
-  ): Promise<Region> {
+  ): Promise<any> {
     const existing = await this.regionModel.findById(id).lean().exec();
     if (!existing || !canUserAccessDmItem(existing, viewerUserId)) {
       throw new NotFoundException('Region not found');
     }
 
     const payload: any = { ...dto };
+    const dmNotesInput = payload.dmNotes;
     delete payload.ownerUserId;
+    delete payload.dmNotes;
+    delete payload.dmNotesByUser;
     if (imageUrl !== undefined) payload.imageUrl = imageUrl;
 
     const parsedPrivate = parseBooleanFlag(payload.isPrivate);
@@ -67,15 +78,45 @@ export class RegionsService {
       delete payload.isPrivate;
     }
 
+    const notesOps = buildDmNotesUpdateOps(dmNotesInput, viewerUserId);
+    const updateQuery: Record<string, any> = {};
+    const setFields = { ...payload, ...(notesOps.$set || {}) };
+    if (Object.keys(setFields).length > 0) {
+      updateQuery.$set = setFields;
+    }
+    if (notesOps.$unset) {
+      updateQuery.$unset = notesOps.$unset;
+    }
+
+    const region =
+      Object.keys(updateQuery).length > 0
+        ? await this.regionModel
+            .findByIdAndUpdate(id, updateQuery, { new: true })
+            .lean()
+            .exec()
+        : existing;
+    if (!region) throw new NotFoundException('Region not found');
+    return attachViewerDmNotes(region, viewerUserId);
+  }
+
+  async updateDmNotes(id: string, dmNotes: string, viewerUserId?: string): Promise<any> {
+    const existing = await this.regionModel.findById(id).lean().exec();
+    if (!existing || !canUserAccessDmItem(existing, viewerUserId)) {
+      throw new NotFoundException('Region not found');
+    }
+    const updateQuery = buildDmNotesUpdateOps(dmNotes, viewerUserId);
+    if (Object.keys(updateQuery).length === 0) {
+      return attachViewerDmNotes(existing, viewerUserId);
+    }
     const region = await this.regionModel
-      .findByIdAndUpdate(id, payload, { new: true })
+      .findByIdAndUpdate(id, updateQuery, { new: true })
       .lean()
       .exec();
     if (!region) throw new NotFoundException('Region not found');
-    return region;
+    return attachViewerDmNotes(region, viewerUserId);
   }
 
-  async publish(id: string, viewerUserId?: string): Promise<Region> {
+  async publish(id: string, viewerUserId?: string): Promise<any> {
     const existing = await this.regionModel.findById(id).lean().exec();
     if (!existing || !canUserAccessDmItem(existing, viewerUserId)) {
       throw new NotFoundException('Region not found');
@@ -85,7 +126,7 @@ export class RegionsService {
       .lean()
       .exec();
     if (!region) throw new NotFoundException('Region not found');
-    return region;
+    return attachViewerDmNotes(region, viewerUserId);
   }
 
   async remove(id: string, viewerUserId?: string): Promise<void> {

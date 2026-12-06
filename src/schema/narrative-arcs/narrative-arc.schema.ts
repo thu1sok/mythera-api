@@ -53,7 +53,7 @@ export class Session {
   @Prop({ type: [ContentSchema], default: [] })
   contents: Content[];
 
-  @Prop({ type: [{ type: Types.ObjectId, ref: 'Place' }], default: [] })
+  @Prop({ type: [{ type: Types.ObjectId }], default: [] })
   relatedPlaces: Types.ObjectId[];
 
   @Prop()
@@ -73,6 +73,9 @@ export class NarrativeArc {
 
   @Prop()
   imageUrl?: string;
+
+  @Prop({ type: [{ type: Types.ObjectId }], default: [] })
+  relatedPlaces?: Types.ObjectId[];
 
   @Prop({ type: [SessionSchema], default: [] })
   sessions: Session[];

@@ -7,12 +7,16 @@ import { RegionDocument } from 'src/schema/regions/regions.schema';
 import { DurmientePlace, DurmientePlaceDocument } from 'src/schema/places/durmiente-places.schema';
 import { DurmienteRegion, DurmienteRegionDocument } from 'src/schema/regions/durmiente-regions.schema';
 import {
+  attachViewerDmNotes,
+  attachViewerDmNotesList,
+  buildDmNotesUpdateOps,
   buildDmVisibilityFilter,
+  buildInitialDmNotesMap,
   canUserAccessDmItem,
   parseBooleanFlag,
 } from '../shared/utils/dm-visibility.util';
 
-const INITIAL_FIELDS = '_id id name description type x y imageUrl iconSize isPrivate ownerUserId';
+const INITIAL_FIELDS = '_id id name description type x y imageUrl iconSize isPrivate ownerUserId dmNotesByUser';
 
 export class PlacesService implements OnModuleInit {
   constructor(
@@ -134,24 +138,28 @@ export class PlacesService implements OnModuleInit {
     }
   }
 
-  async create(createPlaceDto: Partial<Place>, ownerUserId?: string): Promise<Place> {
+  async create(createPlaceDto: Partial<Place> & { dmNotes?: string }, ownerUserId?: string): Promise<any> {
     const isPrivate = Boolean(parseBooleanFlag(createPlaceDto.isPrivate) ?? false);
+    const { dmNotes, dmNotesByUser: _ignoredMap, ...rest } = createPlaceDto as any;
     const newPlace = new this.placeModel({
-      ...createPlaceDto,
+      ...rest,
       isPrivate,
       ownerUserId: isPrivate && ownerUserId ? String(ownerUserId) : null,
+      dmNotesByUser: buildInitialDmNotesMap(dmNotes, ownerUserId),
     });
-    return newPlace.save();
+    const saved = await newPlace.save();
+    return attachViewerDmNotes(saved, ownerUserId);
   }
 
-  async findAll(viewerUserId?: string): Promise<Place[]> {
-    return this.placeModel
+  async findAll(viewerUserId?: string): Promise<any[]> {
+    const docs = await this.placeModel
       .find(buildDmVisibilityFilter(viewerUserId), INITIAL_FIELDS)
       .lean()
       .exec();
+    return attachViewerDmNotesList(docs, viewerUserId);
   }
 
-  async findOneDetails(id: string, viewerUserId?: string): Promise<Place> {
+  async findOneDetails(id: string, viewerUserId?: string): Promise<any> {
     const place = await this.placeModel
       .findOne({ id })
       .populate('details.npcs')
@@ -162,7 +170,7 @@ export class PlacesService implements OnModuleInit {
       throw new NotFoundException('Place not found');
     }
 
-    return place;
+    return attachViewerDmNotes(place, viewerUserId);
   }
 
   async findOneDetailsById(_id: string, viewerUserId?: string): Promise<any> {
@@ -174,38 +182,46 @@ export class PlacesService implements OnModuleInit {
 
     if (place) {
       if (!canUserAccessDmItem(place, viewerUserId)) throw new NotFoundException('Place/Region not found');
-      return place;
+      return attachViewerDmNotes(place, viewerUserId);
     }
 
     const durmientePlace = await this.durmientePlaceModel.findById(_id).populate('details.npcs').lean().exec();
     if (durmientePlace) {
       if (!canUserAccessDmItem(durmientePlace, viewerUserId)) throw new NotFoundException('Place/Region not found');
-      return durmientePlace;
+      return attachViewerDmNotes(durmientePlace, viewerUserId);
     }
 
     const region = await this.regionModel
       .findById(_id)
+      .populate('details.npcs')
       .lean()
       .exec();
 
     if (region) {
       if (!canUserAccessDmItem(region, viewerUserId)) throw new NotFoundException('Place/Region not found');
-      return region;
+      return attachViewerDmNotes(region, viewerUserId);
     }
 
-    const durmienteRegion = await this.durmienteRegionModel.findById(_id).lean().exec();
+    const durmienteRegion = await this.durmienteRegionModel
+      .findById(_id)
+      .populate('details.npcs')
+      .lean()
+      .exec();
     if (durmienteRegion) {
       if (!canUserAccessDmItem(durmienteRegion, viewerUserId)) throw new NotFoundException('Place/Region not found');
-      return durmienteRegion;
+      return attachViewerDmNotes(durmienteRegion, viewerUserId);
     }
 
     throw new NotFoundException('Place/Region not found');
   }
 
-  async update(id: string, updatePlaceDto: Partial<Place>, viewerUserId?: string): Promise<any> {
+  async update(id: string, updatePlaceDto: Partial<Place> & { dmNotes?: string }, viewerUserId?: string): Promise<any> {
     const { model, doc } = await this.getAccessibleModelAndDoc(id, viewerUserId);
     const payload: Record<string, any> = { ...updatePlaceDto };
+    const dmNotesInput = payload.dmNotes;
     delete payload.ownerUserId;
+    delete payload.dmNotes;
+    delete payload.dmNotesByUser;
 
     const parsedPrivate = parseBooleanFlag(payload.isPrivate);
     if (parsedPrivate !== undefined) {
@@ -217,9 +233,32 @@ export class PlacesService implements OnModuleInit {
       delete payload.isPrivate;
     }
 
-    return model.findByIdAndUpdate(id, payload, {
-      new: true,
-    }).exec();
+    const notesOps = buildDmNotesUpdateOps(dmNotesInput, viewerUserId);
+    const updateQuery: Record<string, any> = {};
+    const setFields = { ...payload, ...(notesOps.$set || {}) };
+    if (Object.keys(setFields).length > 0) {
+      updateQuery.$set = setFields;
+    }
+    if (notesOps.$unset) {
+      updateQuery.$unset = notesOps.$unset;
+    }
+
+    const updated =
+      Object.keys(updateQuery).length > 0
+        ? await model.findByIdAndUpdate(id, updateQuery, { new: true }).lean().exec()
+        : doc;
+    return attachViewerDmNotes(updated, viewerUserId);
+  }
+
+  async updateDmNotes(id: string, dmNotes: string, viewerUserId?: string): Promise<any> {
+    const { model, doc } = await this.getAccessibleModelAndDoc(id, viewerUserId);
+    const updateQuery = buildDmNotesUpdateOps(dmNotes, viewerUserId);
+    if (Object.keys(updateQuery).length === 0) {
+      return attachViewerDmNotes(doc, viewerUserId);
+    }
+    const updated = await model.findByIdAndUpdate(id, updateQuery, { new: true }).lean().exec();
+    if (!updated) throw new NotFoundException('Place or Region not found');
+    return attachViewerDmNotes(updated, viewerUserId);
   }
 
   async publish(id: string, viewerUserId?: string): Promise<any> {
@@ -229,7 +268,7 @@ export class PlacesService implements OnModuleInit {
       .lean()
       .exec();
     if (!updated) throw new NotFoundException('Place or Region not found');
-    return updated;
+    return attachViewerDmNotes(updated, viewerUserId);
   }
 
   async updateDescriptionHtml(id: string, descriptionHtml: string, viewerUserId?: string) {
@@ -249,9 +288,9 @@ export class PlacesService implements OnModuleInit {
       id,
       { $set: { 'imageUrl': imageUrl } },
       { new: true }
-    );
+    ).lean().exec();
     if (!place) throw new NotFoundException('Place not found');
-    return place;
+    return attachViewerDmNotes(place, viewerUserId);
   }
 
   async remove(id: string, viewerUserId?: string): Promise<Place> {

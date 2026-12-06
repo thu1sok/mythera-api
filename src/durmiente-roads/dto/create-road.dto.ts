@@ -64,6 +64,10 @@ export class CreateRoadDto {
   @IsBoolean()
   isPrivate?: boolean;
 
+  @IsOptional()
+  @IsString()
+  dmNotes?: string;
+
   @Transform(({ value }) => parsePoints(value))
   @IsArray()
   @ArrayMinSize(2)
@@ -100,6 +104,10 @@ export class UpdateRoadDto {
   @Transform(({ value }) => parseBooleanFlag(value))
   @IsBoolean()
   isPrivate?: boolean;
+
+  @IsOptional()
+  @IsString()
+  dmNotes?: string;
 
   @IsOptional()
   @Transform(({ value }) => parsePoints(value))

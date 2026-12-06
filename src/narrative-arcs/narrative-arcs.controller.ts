@@ -6,6 +6,7 @@ import {
   Delete,
   Body,
   Param,
+  Req,
   UseInterceptors,
   UploadedFile,
 } from '@nestjs/common';
@@ -20,6 +21,15 @@ export class NarrativeArcsController {
     private readonly cloudinaryService: CloudinaryService,
   ) {}
 
+  private parseJsonArrayField(value: unknown): unknown {
+    if (typeof value !== 'string') return value;
+    try {
+      return JSON.parse(value);
+    } catch {
+      return value;
+    }
+  }
+
   @Post()
   @UseInterceptors(FileInterceptor('file'))
   async create(
@@ -31,8 +41,13 @@ export class NarrativeArcsController {
       imageUrl = await this.cloudinaryService.uploadImage(file);
     }
 
+    const payload = { ...data };
+    if (payload.relatedPlaces !== undefined) {
+      payload.relatedPlaces = this.parseJsonArrayField(payload.relatedPlaces);
+    }
+
     const arc = await this.narrativeArcsService.create({
-      ...data,
+      ...payload,
       imageUrl,
     });
 
@@ -40,13 +55,13 @@ export class NarrativeArcsController {
   }
 
   @Get()
-  async findAll() {
-    return this.narrativeArcsService.findAll();
+  async findAll(@Req() req: any) {
+    return this.narrativeArcsService.findAll(req.user?.userId);
   }
 
   @Get(':id')
-  async findById(@Param('id') id: string) {
-    return this.narrativeArcsService.findById(id);
+  async findById(@Param('id') id: string, @Req() req: any) {
+    return this.narrativeArcsService.findById(id, req.user?.userId);
   }
 
   @Patch(':id')
@@ -56,13 +71,16 @@ export class NarrativeArcsController {
     @Body() data: any,
     @UploadedFile() file: Express.Multer.File,
   ) {
-    let imageUrl: string | undefined;
+    const payload = { ...data };
     if (file) {
-      imageUrl = await this.cloudinaryService.uploadImage(file);
-      data.imageUrl = imageUrl;
+      const imageUrl = await this.cloudinaryService.uploadImage(file);
+      payload.imageUrl = imageUrl;
+    }
+    if (payload.relatedPlaces !== undefined) {
+      payload.relatedPlaces = this.parseJsonArrayField(payload.relatedPlaces);
     }
 
-    const arc = await this.narrativeArcsService.update(id, data);
+    const arc = await this.narrativeArcsService.update(id, payload);
     return { message: 'Narrative arc updated successfully', arc };
   }
 
@@ -80,23 +98,18 @@ export class NarrativeArcsController {
     @Body() sessionData: any,
     @UploadedFile() file: Express.Multer.File,
   ) {
+    const payload = { ...sessionData };
     if (file) {
       const imageUrl = await this.cloudinaryService.uploadImage(file);
-      sessionData.imageUrl = imageUrl;
+      payload.imageUrl = imageUrl;
     }
 
     // Parse JSON strings if coming from FormData
-    if (typeof sessionData.players === 'string') {
-      sessionData.players = JSON.parse(sessionData.players);
-    }
-    if (typeof sessionData.contents === 'string') {
-      sessionData.contents = JSON.parse(sessionData.contents);
-    }
-    if (typeof sessionData.relatedPlaces === 'string') {
-      sessionData.relatedPlaces = JSON.parse(sessionData.relatedPlaces);
-    }
+    payload.players = this.parseJsonArrayField(payload.players);
+    payload.contents = this.parseJsonArrayField(payload.contents);
+    payload.relatedPlaces = this.parseJsonArrayField(payload.relatedPlaces);
 
-    const session = await this.narrativeArcsService.addSession(id, sessionData);
+    const session = await this.narrativeArcsService.addSession(id, payload);
     return { message: 'Session added successfully', session };
   }
 
@@ -108,26 +121,21 @@ export class NarrativeArcsController {
     @Body() sessionData: any,
     @UploadedFile() file: Express.Multer.File,
   ) {
+    const payload = { ...sessionData };
     if (file) {
       const imageUrl = await this.cloudinaryService.uploadImage(file);
-      sessionData.imageUrl = imageUrl;
+      payload.imageUrl = imageUrl;
     }
 
     // Parse JSON strings if coming from FormData
-    if (typeof sessionData.players === 'string') {
-      sessionData.players = JSON.parse(sessionData.players);
-    }
-    if (typeof sessionData.contents === 'string') {
-      sessionData.contents = JSON.parse(sessionData.contents);
-    }
-    if (typeof sessionData.relatedPlaces === 'string') {
-      sessionData.relatedPlaces = JSON.parse(sessionData.relatedPlaces);
-    }
+    payload.players = this.parseJsonArrayField(payload.players);
+    payload.contents = this.parseJsonArrayField(payload.contents);
+    payload.relatedPlaces = this.parseJsonArrayField(payload.relatedPlaces);
 
     const session = await this.narrativeArcsService.updateSession(
       id,
       sessionId,
-      sessionData,
+      payload,
     );
     return { message: 'Session updated successfully', session };
   }

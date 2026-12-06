@@ -81,6 +81,9 @@ export class Place {
   @Prop({ required: false, default: null, index: true })
   ownerUserId?: string | null;
 
+  @Prop({ type: Object, required: false, default: () => ({}) })
+  dmNotesByUser?: Record<string, string>;
+
   @Prop({ type: PlaceDetailsSchema, default: {} })
   details?: PlaceDetails;
 }

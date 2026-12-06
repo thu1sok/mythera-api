@@ -7,7 +7,11 @@ import {
 } from '../schema/regions/durmiente-regions.schema';
 import { CreateRegionDto } from '../regions/dto/create-region.dto';
 import {
+  attachViewerDmNotes,
+  attachViewerDmNotesList,
+  buildDmNotesUpdateOps,
   buildDmVisibilityFilter,
+  buildInitialDmNotesMap,
   canUserAccessDmItem,
   parseBooleanFlag,
 } from '../shared/utils/dm-visibility.util';
@@ -24,39 +28,43 @@ export class DurmienteRegionsService {
     imageUrl?: string,
     uploadedEmblemUrl?: string,
     ownerUserId?: string,
-  ): Promise<DurmienteRegion> {
+  ): Promise<any> {
     const kind = dto.kind === 'march' ? 'march' : 'region';
     const emblemUrl = uploadedEmblemUrl !== undefined ? uploadedEmblemUrl : dto.emblemUrl || '';
     const normalizedParent =
       dto.parentRegionId && dto.parentRegionId !== 'null' ? dto.parentRegionId : null;
     const parentRegionId = kind === 'march' ? normalizedParent : null;
     const isPrivate = Boolean(parseBooleanFlag(dto.isPrivate) ?? false);
+    const { dmNotes, dmNotesByUser: _ignoredMap, ...rest } = dto as any;
 
     const region = new this.durmienteRegionModel({
-      ...dto,
+      ...rest,
       kind,
       parentRegionId,
       emblemUrl,
       imageUrl,
       isPrivate,
       ownerUserId: isPrivate && ownerUserId ? String(ownerUserId) : null,
+      dmNotesByUser: buildInitialDmNotesMap(dmNotes, ownerUserId),
     });
-    return region.save();
+    const saved = await region.save();
+    return attachViewerDmNotes(saved, ownerUserId);
   }
 
-  async findAll(viewerUserId?: string): Promise<DurmienteRegion[]> {
-    return this.durmienteRegionModel
+  async findAll(viewerUserId?: string): Promise<any[]> {
+    const docs = await this.durmienteRegionModel
       .find(buildDmVisibilityFilter(viewerUserId))
       .lean()
       .exec();
+    return attachViewerDmNotesList(docs, viewerUserId);
   }
 
-  async findOne(id: string, viewerUserId?: string): Promise<DurmienteRegion> {
+  async findOne(id: string, viewerUserId?: string): Promise<any> {
     const region = await this.durmienteRegionModel.findById(id).lean().exec();
     if (!region || !canUserAccessDmItem(region, viewerUserId)) {
       throw new NotFoundException('Durmiente Region not found');
     }
-    return region;
+    return attachViewerDmNotes(region, viewerUserId);
   }
 
   async update(
@@ -65,14 +73,17 @@ export class DurmienteRegionsService {
     imageUrl?: string,
     uploadedEmblemUrl?: string,
     viewerUserId?: string,
-  ): Promise<DurmienteRegion> {
+  ): Promise<any> {
     const existing = await this.durmienteRegionModel.findById(id).lean().exec();
     if (!existing || !canUserAccessDmItem(existing, viewerUserId)) {
       throw new NotFoundException('Durmiente Region not found');
     }
 
     const payload: any = { ...dto };
+    const dmNotesInput = payload.dmNotes;
     delete payload.ownerUserId;
+    delete payload.dmNotes;
+    delete payload.dmNotesByUser;
 
     if (imageUrl !== undefined) payload.imageUrl = imageUrl;
     if (uploadedEmblemUrl !== undefined) {
@@ -94,15 +105,45 @@ export class DurmienteRegionsService {
       delete payload.isPrivate;
     }
 
+    const notesOps = buildDmNotesUpdateOps(dmNotesInput, viewerUserId);
+    const updateQuery: Record<string, any> = {};
+    const setFields = { ...payload, ...(notesOps.$set || {}) };
+    if (Object.keys(setFields).length > 0) {
+      updateQuery.$set = setFields;
+    }
+    if (notesOps.$unset) {
+      updateQuery.$unset = notesOps.$unset;
+    }
+
+    const region =
+      Object.keys(updateQuery).length > 0
+        ? await this.durmienteRegionModel
+            .findByIdAndUpdate(id, updateQuery, { new: true })
+            .lean()
+            .exec()
+        : existing;
+    if (!region) throw new NotFoundException('Durmiente Region not found');
+    return attachViewerDmNotes(region, viewerUserId);
+  }
+
+  async updateDmNotes(id: string, dmNotes: string, viewerUserId?: string): Promise<any> {
+    const existing = await this.durmienteRegionModel.findById(id).lean().exec();
+    if (!existing || !canUserAccessDmItem(existing, viewerUserId)) {
+      throw new NotFoundException('Durmiente Region not found');
+    }
+    const updateQuery = buildDmNotesUpdateOps(dmNotes, viewerUserId);
+    if (Object.keys(updateQuery).length === 0) {
+      return attachViewerDmNotes(existing, viewerUserId);
+    }
     const region = await this.durmienteRegionModel
-      .findByIdAndUpdate(id, payload, { new: true })
+      .findByIdAndUpdate(id, updateQuery, { new: true })
       .lean()
       .exec();
     if (!region) throw new NotFoundException('Durmiente Region not found');
-    return region;
+    return attachViewerDmNotes(region, viewerUserId);
   }
 
-  async publish(id: string, viewerUserId?: string): Promise<DurmienteRegion> {
+  async publish(id: string, viewerUserId?: string): Promise<any> {
     const existing = await this.durmienteRegionModel.findById(id).lean().exec();
     if (!existing || !canUserAccessDmItem(existing, viewerUserId)) {
       throw new NotFoundException('Durmiente Region not found');
@@ -112,7 +153,7 @@ export class DurmienteRegionsService {
       .lean()
       .exec();
     if (!region) throw new NotFoundException('Durmiente Region not found');
-    return region;
+    return attachViewerDmNotes(region, viewerUserId);
   }
 
   async publishAllByOwner(viewerUserId?: string): Promise<{ modifiedCount: number }> {

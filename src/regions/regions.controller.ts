@@ -14,6 +14,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { RegionsService } from './regions.service';
 import { CreateRegionDto } from './dto/create-region.dto';
 import { CloudinaryService } from 'src/shared/services/cloudinary.service';
+import { UpdateDmNotesDto } from '../shared/dtos/update-dm-notes.dto';
 
 @Controller('regions')
 export class RegionsController {
@@ -56,6 +57,11 @@ export class RegionsController {
   @Patch(':id/publish')
   publish(@Param('id') id: string, @Req() req: any) {
     return this.regionsService.publish(id, req.user?.userId);
+  }
+
+  @Patch(':id/dm-notes')
+  updateDmNotes(@Param('id') id: string, @Body() dto: UpdateDmNotesDto, @Req() req: any) {
+    return this.regionsService.updateDmNotes(id, dto.dmNotes, req.user?.userId);
   }
 
   @Patch(':id')

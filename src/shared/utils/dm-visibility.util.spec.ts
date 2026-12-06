@@ -1,8 +1,15 @@
 import { NotFoundException } from '@nestjs/common';
 import {
+  attachViewerDmNotes,
+  attachViewerDmNotesList,
+  buildDmNotesUpdateOps,
   buildDmVisibilityFilter,
+  buildInitialDmNotesMap,
   canUserAccessDmItem,
+  extractViewerDmNotes,
+  hasMeaningfulDmNotes,
   parseBooleanFlag,
+  sanitizeDmUserKey,
 } from './dm-visibility.util';
 import { DurmientePlacesService } from '../../durmiente-places/durmiente-places.service';
 
@@ -149,6 +156,128 @@ describe('DM visibility utilities and DurmientePlacesService isolation', () => {
         { isPrivate: true, ownerUserId: 'dm-alice' },
         { $set: { isPrivate: false } },
       );
+    });
+
+    it('isolates per-user DM notes on updateDmNotes and strips dmNotesByUser from response', async () => {
+      placeModelMock.findById.mockReturnValue({
+        lean: jest.fn().mockReturnValue({
+          exec: jest.fn().mockResolvedValue({
+            _id: 'place-public',
+            name: 'Cruce del Molino',
+            isPrivate: false,
+            ownerUserId: 'dm-alice',
+            dmNotesByUser: {
+              'dm-alice': '<p>Caravana volcada, CD 14 Percepción</p>',
+            },
+          }),
+        }),
+      });
+
+      placeModelMock.findByIdAndUpdate.mockReturnValue({
+        lean: jest.fn().mockReturnValue({
+          exec: jest.fn().mockResolvedValue({
+            _id: 'place-public',
+            name: 'Cruce del Molino',
+            isPrivate: false,
+            ownerUserId: 'dm-alice',
+            dmNotesByUser: {
+              'dm-alice': '<p>Caravana volcada, CD 14 Percepción</p>',
+              'dm-bob': '<p>Nota privada de Bob</p>',
+            },
+          }),
+        }),
+      });
+
+      const updated = await service.updateDmNotes(
+        'place-public',
+        '<p>Nota privada de Bob</p>',
+        'dm-bob',
+      );
+
+      expect(placeModelMock.findByIdAndUpdate).toHaveBeenCalledWith(
+        'place-public',
+        { $set: { 'dmNotesByUser.dm-bob': '<p>Nota privada de Bob</p>' } },
+        { new: true },
+      );
+      expect(updated.dmNotes).toBe('<p>Nota privada de Bob</p>');
+      expect(updated.dmNotesByUser).toBeUndefined();
+    });
+
+    it('rejects updateDmNotes when another user targets a private DM marker', async () => {
+      placeModelMock.findById.mockReturnValue({
+        lean: jest.fn().mockReturnValue({
+          exec: jest.fn().mockResolvedValue({
+            _id: 'place-secret',
+            name: 'Cripta Oculta',
+            isPrivate: true,
+            ownerUserId: 'dm-alice',
+          }),
+        }),
+      });
+
+      await expect(
+        service.updateDmNotes('place-secret', '<p>Intento ajeno</p>', 'player-bob'),
+      ).rejects.toThrow(NotFoundException);
+      expect(placeModelMock.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Per-user DM notes utilities', () => {
+    it('sanitizes user keys against MongoDB dot/dollar injection', () => {
+      expect(sanitizeDmUserKey('user-123')).toBe('user-123');
+      expect(sanitizeDmUserKey('  user_abc  ')).toBe('user_abc');
+      expect(sanitizeDmUserKey('bad.key')).toBeNull();
+      expect(sanitizeDmUserKey('$gt')).toBeNull();
+      expect(sanitizeDmUserKey('')).toBeNull();
+    });
+
+    it('extracts and attaches only the viewer DM notes while stripping dmNotesByUser', () => {
+      const doc = {
+        _id: 'tag-1',
+        name: 'Bosque Sombrío',
+        isPrivate: false,
+        dmNotesByUser: {
+          'dm-alice': '<p>Emboscada de bandidos (CD 14 Percepción)</p>',
+          'dm-bob': '<p>Otra campaña</p>',
+        },
+      };
+
+      expect(extractViewerDmNotes(doc, 'dm-alice')).toBe(
+        '<p>Emboscada de bandidos (CD 14 Percepción)</p>',
+      );
+      expect(extractViewerDmNotes(doc, 'player-charlie')).toBe('');
+
+      const forAlice = attachViewerDmNotes(doc, 'dm-alice');
+      expect(forAlice.dmNotes).toBe('<p>Emboscada de bandidos (CD 14 Percepción)</p>');
+      expect(forAlice.dmNotesByUser).toBeUndefined();
+
+      const forCharlie = attachViewerDmNotes(doc, 'player-charlie');
+      expect(forCharlie.dmNotes).toBe('');
+      expect(forCharlie.dmNotesByUser).toBeUndefined();
+
+      const listForBob = attachViewerDmNotesList([doc], 'dm-bob');
+      expect(listForBob).toHaveLength(1);
+      expect(listForBob[0].dmNotes).toBe('<p>Otra campaña</p>');
+      expect(listForBob[0].dmNotesByUser).toBeUndefined();
+    });
+
+    it('builds $set for meaningful HTML and $unset for empty/blank HTML', () => {
+      expect(hasMeaningfulDmNotes('<p>CD 14 Percepción</p>')).toBe(true);
+      expect(hasMeaningfulDmNotes('<p><br></p>')).toBe(false);
+      expect(hasMeaningfulDmNotes('  &nbsp;  ')).toBe(false);
+
+      expect(buildInitialDmNotesMap('<p>Pista</p>', 'dm-alice')).toEqual({
+        'dm-alice': '<p>Pista</p>',
+      });
+      expect(buildInitialDmNotesMap('<p><br></p>', 'dm-alice')).toEqual({});
+
+      expect(buildDmNotesUpdateOps('<p>Caravana tirada</p>', 'dm-alice')).toEqual({
+        $set: { 'dmNotesByUser.dm-alice': '<p>Caravana tirada</p>' },
+      });
+      expect(buildDmNotesUpdateOps('<p>&nbsp;</p>', 'dm-alice')).toEqual({
+        $unset: { 'dmNotesByUser.dm-alice': 1 },
+      });
+      expect(buildDmNotesUpdateOps(undefined, 'dm-alice')).toEqual({});
     });
   });
 });

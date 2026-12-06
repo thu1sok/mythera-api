@@ -40,6 +40,9 @@ export class DurmienteRoad {
 
   @Prop({ required: false, default: null, index: true })
   ownerUserId?: string | null;
+
+  @Prop({ type: Object, required: false, default: () => ({}) })
+  dmNotesByUser?: Record<string, string>;
 }
 
 export const DurmienteRoadSchema = SchemaFactory.createForClass(DurmienteRoad);

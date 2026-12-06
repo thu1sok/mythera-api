@@ -47,6 +47,10 @@ export class CreateRegionDto {
   @IsBoolean()
   isPrivate?: boolean;
 
+  @IsOptional()
+  @IsString()
+  dmNotes?: string;
+
   @Transform(({ value }) => {
     let parsed = value;
     if (typeof value === 'string') {

@@ -8,7 +8,11 @@ import {
 } from '../schema/roads/durmiente-roads.schema';
 import { CreateRoadDto, UpdateRoadDto } from './dto/create-road.dto';
 import {
+  attachViewerDmNotes,
+  attachViewerDmNotesList,
+  buildDmNotesUpdateOps,
   buildDmVisibilityFilter,
+  buildInitialDmNotesMap,
   canUserAccessDmItem,
   parseBooleanFlag,
 } from '../shared/utils/dm-visibility.util';
@@ -27,7 +31,7 @@ export class DurmienteRoadsService {
     return 'dashed';
   }
 
-  async create(dto: CreateRoadDto, ownerUserId?: string): Promise<DurmienteRoad> {
+  async create(dto: CreateRoadDto, ownerUserId?: string): Promise<any> {
     const isPrivate = Boolean(parseBooleanFlag(dto.isPrivate) ?? false);
     const road = new this.durmienteRoadModel({
       name: dto.name,
@@ -38,30 +42,33 @@ export class DurmienteRoadsService {
       points: dto.points,
       isPrivate,
       ownerUserId: isPrivate && ownerUserId ? String(ownerUserId) : null,
+      dmNotesByUser: buildInitialDmNotesMap(dto.dmNotes, ownerUserId),
     });
-    return road.save();
+    const saved = await road.save();
+    return attachViewerDmNotes(saved, ownerUserId);
   }
 
-  async findAll(viewerUserId?: string): Promise<DurmienteRoad[]> {
-    return this.durmienteRoadModel
+  async findAll(viewerUserId?: string): Promise<any[]> {
+    const docs = await this.durmienteRoadModel
       .find(buildDmVisibilityFilter(viewerUserId))
       .lean()
       .exec();
+    return attachViewerDmNotesList(docs, viewerUserId);
   }
 
-  async findOne(id: string, viewerUserId?: string): Promise<DurmienteRoad> {
+  async findOne(id: string, viewerUserId?: string): Promise<any> {
     const road = await this.durmienteRoadModel.findById(id).lean().exec();
     if (!road || !canUserAccessDmItem(road, viewerUserId)) {
       throw new NotFoundException('Durmiente Road not found');
     }
-    return road;
+    return attachViewerDmNotes(road, viewerUserId);
   }
 
   async update(
     id: string,
     dto: UpdateRoadDto,
     viewerUserId?: string,
-  ): Promise<DurmienteRoad> {
+  ): Promise<any> {
     const existing = await this.durmienteRoadModel.findById(id).lean().exec();
     if (!existing || !canUserAccessDmItem(existing, viewerUserId)) {
       throw new NotFoundException('Durmiente Road not found');
@@ -83,15 +90,45 @@ export class DurmienteRoadsService {
       }
     }
 
+    const notesOps = buildDmNotesUpdateOps(dto.dmNotes, viewerUserId);
+    const updateQuery: Record<string, any> = {};
+    const setFields = { ...payload, ...(notesOps.$set || {}) };
+    if (Object.keys(setFields).length > 0) {
+      updateQuery.$set = setFields;
+    }
+    if (notesOps.$unset) {
+      updateQuery.$unset = notesOps.$unset;
+    }
+
+    const road =
+      Object.keys(updateQuery).length > 0
+        ? await this.durmienteRoadModel
+            .findByIdAndUpdate(id, updateQuery, { new: true })
+            .lean()
+            .exec()
+        : existing;
+    if (!road) throw new NotFoundException('Durmiente Road not found');
+    return attachViewerDmNotes(road, viewerUserId);
+  }
+
+  async updateDmNotes(id: string, dmNotes: string, viewerUserId?: string): Promise<any> {
+    const existing = await this.durmienteRoadModel.findById(id).lean().exec();
+    if (!existing || !canUserAccessDmItem(existing, viewerUserId)) {
+      throw new NotFoundException('Durmiente Road not found');
+    }
+    const updateQuery = buildDmNotesUpdateOps(dmNotes, viewerUserId);
+    if (Object.keys(updateQuery).length === 0) {
+      return attachViewerDmNotes(existing, viewerUserId);
+    }
     const road = await this.durmienteRoadModel
-      .findByIdAndUpdate(id, payload, { new: true })
+      .findByIdAndUpdate(id, updateQuery, { new: true })
       .lean()
       .exec();
     if (!road) throw new NotFoundException('Durmiente Road not found');
-    return road;
+    return attachViewerDmNotes(road, viewerUserId);
   }
 
-  async publish(id: string, viewerUserId?: string): Promise<DurmienteRoad> {
+  async publish(id: string, viewerUserId?: string): Promise<any> {
     const existing = await this.durmienteRoadModel.findById(id).lean().exec();
     if (!existing || !canUserAccessDmItem(existing, viewerUserId)) {
       throw new NotFoundException('Durmiente Road not found');
@@ -101,7 +138,7 @@ export class DurmienteRoadsService {
       .lean()
       .exec();
     if (!road) throw new NotFoundException('Durmiente Road not found');
-    return road;
+    return attachViewerDmNotes(road, viewerUserId);
   }
 
   async publishAllByOwner(viewerUserId?: string): Promise<{ modifiedCount: number }> {

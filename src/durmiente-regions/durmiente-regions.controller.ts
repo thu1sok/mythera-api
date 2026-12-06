@@ -14,6 +14,7 @@ import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { DurmienteRegionsService } from './durmiente-regions.service';
 import { CreateRegionDto } from '../regions/dto/create-region.dto';
 import { CloudinaryService } from '../shared/services/cloudinary.service';
+import { UpdateDmNotesDto } from '../shared/dtos/update-dm-notes.dto';
 
 interface RegionUploadFiles {
   file?: Express.Multer.File[];
@@ -75,6 +76,11 @@ export class DurmienteRegionsController {
   @Patch(':id/publish')
   publish(@Param('id') id: string, @Req() req: any) {
     return this.regionsService.publish(id, req.user?.userId);
+  }
+
+  @Patch(':id/dm-notes')
+  updateDmNotes(@Param('id') id: string, @Body() dto: UpdateDmNotesDto, @Req() req: any) {
+    return this.regionsService.updateDmNotes(id, dto.dmNotes, req.user?.userId);
   }
 
   @Patch(':id')

@@ -85,5 +85,9 @@ export class CreatePlaceDto {
   isPrivate?: boolean;
 
   @IsOptional()
+  @IsString()
+  dmNotes?: string;
+
+  @IsOptional()
   details?: any;
 }

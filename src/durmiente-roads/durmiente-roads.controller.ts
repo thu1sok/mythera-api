@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { DurmienteRoadsService } from './durmiente-roads.service';
 import { CreateRoadDto, UpdateRoadDto } from './dto/create-road.dto';
+import { UpdateDmNotesDto } from '../shared/dtos/update-dm-notes.dto';
 
 @Controller('durmiente-roads')
 export class DurmienteRoadsController {
@@ -38,6 +39,11 @@ export class DurmienteRoadsController {
   @Patch(':id/publish')
   publish(@Param('id') id: string, @Req() req: any) {
     return this.roadsService.publish(id, req.user?.userId);
+  }
+
+  @Patch(':id/dm-notes')
+  updateDmNotes(@Param('id') id: string, @Body() dto: UpdateDmNotesDto, @Req() req: any) {
+    return this.roadsService.updateDmNotes(id, dto.dmNotes, req.user?.userId);
   }
 
   @Patch(':id')

@@ -4,13 +4,17 @@ import { Model } from 'mongoose';
 import { DurmientePlace, DurmientePlaceDocument } from '../schema/places/durmiente-places.schema';
 import { DurmienteRegion, DurmienteRegionDocument } from '../schema/regions/durmiente-regions.schema';
 import {
+  attachViewerDmNotes,
+  attachViewerDmNotesList,
+  buildDmNotesUpdateOps,
   buildDmVisibilityFilter,
+  buildInitialDmNotesMap,
   canUserAccessDmItem,
   parseBooleanFlag,
 } from '../shared/utils/dm-visibility.util';
 
 const INITIAL_FIELDS =
-  '_id id name description type x y imageUrl iconSize iconVariant stamps isPrivate ownerUserId';
+  '_id id name description type x y imageUrl iconSize iconVariant stamps isPrivate ownerUserId dmNotesByUser';
 
 @Injectable()
 export class DurmientePlacesService {
@@ -43,24 +47,28 @@ export class DurmientePlacesService {
   }
 
   async create(
-    createDto: Partial<DurmientePlace>,
+    createDto: Partial<DurmientePlace> & { dmNotes?: string },
     ownerUserId?: string,
-  ): Promise<DurmientePlace> {
+  ): Promise<any> {
     const isPrivate = Boolean(parseBooleanFlag(createDto.isPrivate) ?? false);
+    const { dmNotes, dmNotesByUser: _ignoredMap, ...rest } = createDto as any;
     const payload: Partial<DurmientePlace> = {
-      ...createDto,
+      ...rest,
       isPrivate,
       ownerUserId: isPrivate && ownerUserId ? String(ownerUserId) : null,
+      dmNotesByUser: buildInitialDmNotesMap(dmNotes, ownerUserId),
     };
     const newPlace = new this.durmientePlaceModel(payload);
-    return newPlace.save();
+    const saved = await newPlace.save();
+    return attachViewerDmNotes(saved, ownerUserId);
   }
 
-  async findAll(viewerUserId?: string): Promise<DurmientePlace[]> {
-    return this.durmientePlaceModel
+  async findAll(viewerUserId?: string): Promise<any[]> {
+    const docs = await this.durmientePlaceModel
       .find(buildDmVisibilityFilter(viewerUserId), INITIAL_FIELDS)
       .lean()
       .exec();
+    return attachViewerDmNotesList(docs, viewerUserId);
   }
 
   async findOneDetailsById(_id: string, viewerUserId?: string): Promise<any> {
@@ -74,7 +82,7 @@ export class DurmientePlacesService {
       if (!canUserAccessDmItem(place, viewerUserId)) {
         throw new NotFoundException('Durmiente Place/Region not found');
       }
-      return place;
+      return attachViewerDmNotes(place, viewerUserId);
     }
 
     const region = await this.durmienteRegionModel.findById(_id).lean().exec();
@@ -82,7 +90,7 @@ export class DurmientePlacesService {
       if (!canUserAccessDmItem(region, viewerUserId)) {
         throw new NotFoundException('Durmiente Place/Region not found');
       }
-      return region;
+      return attachViewerDmNotes(region, viewerUserId);
     }
 
     throw new NotFoundException('Durmiente Place/Region not found');
@@ -90,12 +98,15 @@ export class DurmientePlacesService {
 
   async update(
     id: string,
-    updateDto: Partial<DurmientePlace>,
+    updateDto: Partial<DurmientePlace> & { dmNotes?: string },
     viewerUserId?: string,
   ): Promise<any> {
     const { model, doc } = await this.getAccessibleDocAndModel(id, viewerUserId);
     const payload: Record<string, any> = { ...updateDto };
+    const dmNotesInput = payload.dmNotes;
     delete payload.ownerUserId;
+    delete payload.dmNotes;
+    delete payload.dmNotesByUser;
 
     const parsedPrivate = parseBooleanFlag(payload.isPrivate);
     if (parsedPrivate !== undefined) {
@@ -107,9 +118,33 @@ export class DurmientePlacesService {
       delete payload.isPrivate;
     }
 
-    const updated = await model.findByIdAndUpdate(id, payload, { new: true }).lean().exec();
+    const notesOps = buildDmNotesUpdateOps(dmNotesInput, viewerUserId);
+    const updateQuery: Record<string, any> = {};
+    const setFields = { ...payload, ...(notesOps.$set || {}) };
+    if (Object.keys(setFields).length > 0) {
+      updateQuery.$set = setFields;
+    }
+    if (notesOps.$unset) {
+      updateQuery.$unset = notesOps.$unset;
+    }
+
+    const updated =
+      Object.keys(updateQuery).length > 0
+        ? await model.findByIdAndUpdate(id, updateQuery, { new: true }).lean().exec()
+        : doc;
     if (!updated) throw new NotFoundException('Durmiente Place/Region not found');
-    return updated;
+    return attachViewerDmNotes(updated, viewerUserId);
+  }
+
+  async updateDmNotes(id: string, dmNotes: string, viewerUserId?: string): Promise<any> {
+    const { model, doc } = await this.getAccessibleDocAndModel(id, viewerUserId);
+    const updateQuery = buildDmNotesUpdateOps(dmNotes, viewerUserId);
+    if (Object.keys(updateQuery).length === 0) {
+      return attachViewerDmNotes(doc, viewerUserId);
+    }
+    const updated = await model.findByIdAndUpdate(id, updateQuery, { new: true }).lean().exec();
+    if (!updated) throw new NotFoundException('Durmiente Place/Region not found');
+    return attachViewerDmNotes(updated, viewerUserId);
   }
 
   async publish(id: string, viewerUserId?: string): Promise<any> {
@@ -119,7 +154,7 @@ export class DurmientePlacesService {
       .lean()
       .exec();
     if (!updated) throw new NotFoundException('Durmiente Place/Region not found');
-    return updated;
+    return attachViewerDmNotes(updated, viewerUserId);
   }
 
   async publishAllByOwner(viewerUserId?: string): Promise<{ modifiedCount: number }> {
@@ -150,9 +185,9 @@ export class DurmientePlacesService {
 
   async updateImage(id: string, imageUrl: string, viewerUserId?: string): Promise<any> {
     const { model } = await this.getAccessibleDocAndModel(id, viewerUserId);
-    const place = await model.findByIdAndUpdate(id, { $set: { imageUrl } }, { new: true });
+    const place = await model.findByIdAndUpdate(id, { $set: { imageUrl } }, { new: true }).lean().exec();
     if (!place) throw new NotFoundException('Durmiente Place not found');
-    return place;
+    return attachViewerDmNotes(place, viewerUserId);
   }
 
   async addSubItem(
@@ -174,7 +209,7 @@ export class DurmientePlacesService {
 
     place.details[category].push(subItem);
     await place.save();
-    return { ok: true, place };
+    return { ok: true, place: attachViewerDmNotes(place, viewerUserId) };
   }
 
   async remove(id: string, viewerUserId?: string): Promise<void> {
