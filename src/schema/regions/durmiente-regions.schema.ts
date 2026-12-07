@@ -35,6 +35,9 @@ export class DurmienteRegion {
   @Prop({ type: [RegionPointSchema], required: true, default: [] })
   points: RegionPoint[];
 
+  @Prop({ type: [[RegionPointSchema]], required: false, default: undefined })
+  polygons?: RegionPoint[][];
+
   @Prop({ required: false, default: false })
   isPrivate?: boolean;
 

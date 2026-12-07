@@ -51,6 +51,7 @@ export class CreateRegionDto {
   @IsString()
   dmNotes?: string;
 
+  @IsOptional()
   @Transform(({ value }) => {
     let parsed = value;
     if (typeof value === 'string') {
@@ -65,5 +66,24 @@ export class CreateRegionDto {
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => RegionPointDto)
-  points: RegionPointDto[];
+  points?: RegionPointDto[];
+
+  @IsOptional()
+  @Transform(({ value }) => {
+    if (value === undefined || value === null || value === '') return undefined;
+    let parsed = value;
+    if (typeof value === 'string') {
+      try {
+        parsed = JSON.parse(value);
+      } catch {
+        return value;
+      }
+    }
+    if (!Array.isArray(parsed)) return parsed;
+    return parsed.map((ring) =>
+      Array.isArray(ring) ? plainToInstance(RegionPointDto, ring) : ring,
+    );
+  })
+  @IsArray()
+  polygons?: RegionPointDto[][];
 }

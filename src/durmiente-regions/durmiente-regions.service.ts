@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import {
@@ -8,13 +8,17 @@ import {
 import { CreateRegionDto } from '../regions/dto/create-region.dto';
 import {
   attachViewerDmNotes,
-  attachViewerDmNotesList,
   buildDmNotesUpdateOps,
   buildDmVisibilityFilter,
   buildInitialDmNotesMap,
   canUserAccessDmItem,
   parseBooleanFlag,
 } from '../shared/utils/dm-visibility.util';
+import {
+  getDocumentPolygons,
+  mergeDmNotesByUser,
+  normalizeRegionPolygons,
+} from './utils/region-polygons.util';
 
 @Injectable()
 export class DurmienteRegionsService {
@@ -22,6 +26,17 @@ export class DurmienteRegionsService {
     @InjectModel(DurmienteRegion.name)
     private durmienteRegionModel: Model<DurmienteRegionDocument>,
   ) { }
+
+  private _formatResponse(doc: any, viewerUserId?: string): any {
+    const formatted = attachViewerDmNotes(doc, viewerUserId);
+    if (!formatted) return formatted;
+    const polygons = getDocumentPolygons(formatted);
+    return {
+      ...formatted,
+      points: polygons[0] ?? [],
+      polygons,
+    };
+  }
 
   async create(
     dto: CreateRegionDto,
@@ -35,6 +50,11 @@ export class DurmienteRegionsService {
       dto.parentRegionId && dto.parentRegionId !== 'null' ? dto.parentRegionId : null;
     const parentRegionId = kind === 'march' ? normalizedParent : null;
     const isPrivate = Boolean(parseBooleanFlag(dto.isPrivate) ?? false);
+    const polygons = normalizeRegionPolygons((dto as any).polygons, dto.points);
+    if (polygons.length === 0) {
+      throw new BadRequestException('A region or march must have at least one polygon with 3+ points');
+    }
+
     const { dmNotes, dmNotesByUser: _ignoredMap, ...rest } = dto as any;
 
     const region = new this.durmienteRegionModel({
@@ -43,12 +63,14 @@ export class DurmienteRegionsService {
       parentRegionId,
       emblemUrl,
       imageUrl,
+      points: polygons[0],
+      polygons,
       isPrivate,
       ownerUserId: isPrivate && ownerUserId ? String(ownerUserId) : null,
       dmNotesByUser: buildInitialDmNotesMap(dmNotes, ownerUserId),
     });
     const saved = await region.save();
-    return attachViewerDmNotes(saved, ownerUserId);
+    return this._formatResponse(saved, ownerUserId);
   }
 
   async findAll(viewerUserId?: string): Promise<any[]> {
@@ -56,7 +78,7 @@ export class DurmienteRegionsService {
       .find(buildDmVisibilityFilter(viewerUserId))
       .lean()
       .exec();
-    return attachViewerDmNotesList(docs, viewerUserId);
+    return docs.map((doc) => this._formatResponse(doc, viewerUserId));
   }
 
   async findOne(id: string, viewerUserId?: string): Promise<any> {
@@ -64,7 +86,7 @@ export class DurmienteRegionsService {
     if (!region || !canUserAccessDmItem(region, viewerUserId)) {
       throw new NotFoundException('Durmiente Region not found');
     }
-    return attachViewerDmNotes(region, viewerUserId);
+    return this._formatResponse(region, viewerUserId);
   }
 
   async update(
@@ -95,6 +117,15 @@ export class DurmienteRegionsService {
       payload.parentRegionId = null;
     }
 
+    if (payload.polygons !== undefined || payload.points !== undefined) {
+      const polygons = normalizeRegionPolygons(payload.polygons, payload.points);
+      if (polygons.length === 0) {
+        throw new BadRequestException('A region or march must have at least one polygon with 3+ points');
+      }
+      payload.polygons = polygons;
+      payload.points = polygons[0];
+    }
+
     const parsedPrivate = parseBooleanFlag(payload.isPrivate);
     if (parsedPrivate !== undefined) {
       payload.isPrivate = parsedPrivate;
@@ -123,7 +154,88 @@ export class DurmienteRegionsService {
             .exec()
         : existing;
     if (!region) throw new NotFoundException('Durmiente Region not found');
-    return attachViewerDmNotes(region, viewerUserId);
+    return this._formatResponse(region, viewerUserId);
+  }
+
+  async merge(
+    targetId: string,
+    sourceId: string,
+    viewerUserId?: string,
+  ): Promise<{ region: any; removedRegionId: string; reparentedMarchesCount: number }> {
+    const cleanTargetId = String(targetId || '').trim();
+    const cleanSourceId = String(sourceId || '').trim();
+    if (!cleanTargetId || !cleanSourceId || cleanTargetId === cleanSourceId) {
+      throw new BadRequestException('Target and source territories must be two different records');
+    }
+
+    const [target, source] = await Promise.all([
+      this.durmienteRegionModel.findById(cleanTargetId).lean().exec(),
+      this.durmienteRegionModel.findById(cleanSourceId).lean().exec(),
+    ]);
+
+    if (!target || !canUserAccessDmItem(target, viewerUserId)) {
+      throw new NotFoundException('Target Durmiente Region not found');
+    }
+    if (!source || !canUserAccessDmItem(source, viewerUserId)) {
+      throw new NotFoundException('Source Durmiente Region not found');
+    }
+
+    const targetKind = target.kind === 'march' ? 'march' : 'region';
+    const sourceKind = source.kind === 'march' ? 'march' : 'region';
+    if (targetKind !== sourceKind) {
+      throw new BadRequestException('Cannot merge a Region with a March');
+    }
+
+    const mergedPolygons = [
+      ...getDocumentPolygons(target),
+      ...getDocumentPolygons(source),
+    ];
+    if (mergedPolygons.length === 0) {
+      throw new BadRequestException('No valid polygons to merge');
+    }
+
+    const updateFields: Record<string, any> = {
+      points: mergedPolygons[0],
+      polygons: mergedPolygons,
+      dmNotesByUser: mergeDmNotesByUser(target.dmNotesByUser, source.dmNotesByUser),
+    };
+
+    if (!target.emblemUrl && source.emblemUrl) {
+      updateFields.emblemUrl = source.emblemUrl;
+    }
+    if (!target.imageUrl && source.imageUrl) {
+      updateFields.imageUrl = source.imageUrl;
+    }
+    if (!target.description?.trim() && source.description?.trim()) {
+      updateFields.description = source.description;
+    }
+
+    const updated = await this.durmienteRegionModel
+      .findByIdAndUpdate(cleanTargetId, { $set: updateFields }, { new: true })
+      .lean()
+      .exec();
+    if (!updated) {
+      throw new NotFoundException('Target Durmiente Region not found');
+    }
+
+    let reparentedMarchesCount = 0;
+    if (targetKind === 'region') {
+      const reparentResult = await this.durmienteRegionModel
+        .updateMany(
+          { kind: 'march', parentRegionId: cleanSourceId },
+          { $set: { parentRegionId: cleanTargetId } },
+        )
+        .exec();
+      reparentedMarchesCount = reparentResult.modifiedCount ?? 0;
+    }
+
+    await this.durmienteRegionModel.findByIdAndDelete(cleanSourceId).exec();
+
+    return {
+      region: this._formatResponse(updated, viewerUserId),
+      removedRegionId: cleanSourceId,
+      reparentedMarchesCount,
+    };
   }
 
   async updateDmNotes(id: string, dmNotes: string, viewerUserId?: string): Promise<any> {
@@ -133,14 +245,14 @@ export class DurmienteRegionsService {
     }
     const updateQuery = buildDmNotesUpdateOps(dmNotes, viewerUserId);
     if (Object.keys(updateQuery).length === 0) {
-      return attachViewerDmNotes(existing, viewerUserId);
+      return this._formatResponse(existing, viewerUserId);
     }
     const region = await this.durmienteRegionModel
       .findByIdAndUpdate(id, updateQuery, { new: true })
       .lean()
       .exec();
     if (!region) throw new NotFoundException('Durmiente Region not found');
-    return attachViewerDmNotes(region, viewerUserId);
+    return this._formatResponse(region, viewerUserId);
   }
 
   async publish(id: string, viewerUserId?: string): Promise<any> {
@@ -153,7 +265,7 @@ export class DurmienteRegionsService {
       .lean()
       .exec();
     if (!region) throw new NotFoundException('Durmiente Region not found');
-    return attachViewerDmNotes(region, viewerUserId);
+    return this._formatResponse(region, viewerUserId);
   }
 
   async publishAllByOwner(viewerUserId?: string): Promise<{ modifiedCount: number }> {

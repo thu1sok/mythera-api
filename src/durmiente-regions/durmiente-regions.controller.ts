@@ -15,6 +15,7 @@ import { DurmienteRegionsService } from './durmiente-regions.service';
 import { CreateRegionDto } from '../regions/dto/create-region.dto';
 import { CloudinaryService } from '../shared/services/cloudinary.service';
 import { UpdateDmNotesDto } from '../shared/dtos/update-dm-notes.dto';
+import { MergeRegionDto } from './dto/merge-region.dto';
 
 interface RegionUploadFiles {
   file?: Express.Multer.File[];
@@ -52,6 +53,9 @@ export class DurmienteRegionsController {
     if (typeof (dto as any).points === 'string') {
       (dto as any).points = JSON.parse((dto as any).points);
     }
+    if (typeof (dto as any).polygons === 'string') {
+      (dto as any).polygons = JSON.parse((dto as any).polygons);
+    }
     if ((dto as any).fillOpacity !== undefined) {
       (dto as any).fillOpacity = parseFloat((dto as any).fillOpacity);
     }
@@ -83,6 +87,11 @@ export class DurmienteRegionsController {
     return this.regionsService.updateDmNotes(id, dto.dmNotes, req.user?.userId);
   }
 
+  @Post(':id/merge')
+  merge(@Param('id') id: string, @Body() dto: MergeRegionDto, @Req() req: any) {
+    return this.regionsService.merge(id, dto.sourceRegionId, req.user?.userId);
+  }
+
   @Patch(':id')
   @UseInterceptors(
     FileFieldsInterceptor([
@@ -107,6 +116,9 @@ export class DurmienteRegionsController {
     }
     if (typeof (dto as any).points === 'string') {
       (dto as any).points = JSON.parse((dto as any).points);
+    }
+    if (typeof (dto as any).polygons === 'string') {
+      (dto as any).polygons = JSON.parse((dto as any).polygons);
     }
     if ((dto as any).fillOpacity !== undefined) {
       (dto as any).fillOpacity = parseFloat((dto as any).fillOpacity);
