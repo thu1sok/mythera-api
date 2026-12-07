@@ -11,6 +11,7 @@ import {
 import { DurmienteRoadsService } from './durmiente-roads.service';
 import { CreateRoadDto, UpdateRoadDto } from './dto/create-road.dto';
 import { UpdateDmNotesDto } from '../shared/dtos/update-dm-notes.dto';
+import { UpdateWorldImpactDto } from '../shared/dtos/update-world-impact.dto';
 
 @Controller('durmiente-roads')
 export class DurmienteRoadsController {
@@ -44,6 +45,15 @@ export class DurmienteRoadsController {
   @Patch(':id/dm-notes')
   updateDmNotes(@Param('id') id: string, @Body() dto: UpdateDmNotesDto, @Req() req: any) {
     return this.roadsService.updateDmNotes(id, dto.dmNotes, req.user?.userId);
+  }
+
+  @Patch(':id/world-impact')
+  updateWorldImpact(
+    @Param('id') id: string,
+    @Body() dto: UpdateWorldImpactDto,
+    @Req() req: any,
+  ) {
+    return this.roadsService.updateWorldImpact(id, dto, req.user?.userId);
   }
 
   @Patch(':id')

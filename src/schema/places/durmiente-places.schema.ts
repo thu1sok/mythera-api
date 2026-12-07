@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 import { PlaceDetailsSchema, PlaceDetails } from './places.schema';
+import { WorldEvent, WorldEventSchema } from '../../shared/schemas/world-event.schema';
 
 export type DurmientePlaceDocument = DurmientePlace & Document;
 
@@ -61,6 +62,9 @@ export class DurmientePlace {
 
   @Prop({ type: Object, required: false, default: () => ({}) })
   dmNotesByUser?: Record<string, string>;
+
+  @Prop({ type: [WorldEventSchema], required: false, default: () => [] })
+  worldEvents?: WorldEvent[];
 
   @Prop({ type: PlaceDetailsSchema, default: () => ({}) })
   details?: PlaceDetails;

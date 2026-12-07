@@ -20,6 +20,7 @@ import { UpdatePlaceDto } from '../places/dtos/update-place.dto';
 import { UpdatePlaceDescriptionDto } from '../places/dtos/update-place-description.dto';
 import { AddNamedDescriptionDto } from '../places/dtos/update-place-named-description.dto';
 import { UpdateDmNotesDto } from '../shared/dtos/update-dm-notes.dto';
+import { UpdateWorldImpactDto } from '../shared/dtos/update-world-impact.dto';
 
 @Controller('durmiente-places')
 export class DurmientePlacesController {
@@ -144,6 +145,20 @@ export class DurmientePlacesController {
       req.user?.userId,
     );
     return { message: 'Notas del DM actualizadas', place: updated, dmNotes: updated.dmNotes };
+  }
+
+  @Patch(':id/world-impact')
+  async updateWorldImpact(
+    @Param('id') id: string,
+    @Body() dto: UpdateWorldImpactDto,
+    @Req() req: any,
+  ) {
+    const updated = await this.durmientePlacesService.updateWorldImpact(
+      id,
+      dto,
+      req.user?.userId,
+    );
+    return { message: 'Entidad actualizada con sucesos', place: updated };
   }
 
   @Patch(':id/:category')

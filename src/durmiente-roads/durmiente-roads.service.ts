@@ -16,6 +16,8 @@ import {
   canUserAccessDmItem,
   parseBooleanFlag,
 } from '../shared/utils/dm-visibility.util';
+import { UpdateWorldImpactDto } from '../shared/dtos/update-world-impact.dto';
+import { normalizeWorldEvents } from '../shared/utils/world-events.util';
 
 @Injectable()
 export class DurmienteRoadsService {
@@ -122,6 +124,33 @@ export class DurmienteRoadsService {
     }
     const road = await this.durmienteRoadModel
       .findByIdAndUpdate(id, updateQuery, { new: true })
+      .lean()
+      .exec();
+    if (!road) throw new NotFoundException('Durmiente Road not found');
+    return attachViewerDmNotes(road, viewerUserId);
+  }
+
+  async updateWorldImpact(
+    id: string,
+    dto: UpdateWorldImpactDto,
+    viewerUserId?: string,
+  ): Promise<any> {
+    const existing = await this.durmienteRoadModel.findById(id).lean().exec();
+    if (!existing || !canUserAccessDmItem(existing, viewerUserId)) {
+      throw new NotFoundException('Durmiente Road not found');
+    }
+    const setFields: Record<string, any> = {};
+    if (dto.description !== undefined) {
+      setFields.description = dto.description;
+    }
+    if (dto.worldEvents !== undefined) {
+      setFields.worldEvents = normalizeWorldEvents(dto.worldEvents);
+    }
+    if (Object.keys(setFields).length === 0) {
+      return attachViewerDmNotes(existing, viewerUserId);
+    }
+    const road = await this.durmienteRoadModel
+      .findByIdAndUpdate(id, { $set: setFields }, { new: true })
       .lean()
       .exec();
     if (!road) throw new NotFoundException('Durmiente Road not found');

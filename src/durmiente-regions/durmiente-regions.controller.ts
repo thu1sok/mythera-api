@@ -15,6 +15,7 @@ import { DurmienteRegionsService } from './durmiente-regions.service';
 import { CreateRegionDto } from '../regions/dto/create-region.dto';
 import { CloudinaryService } from '../shared/services/cloudinary.service';
 import { UpdateDmNotesDto } from '../shared/dtos/update-dm-notes.dto';
+import { UpdateWorldImpactDto } from '../shared/dtos/update-world-impact.dto';
 import { MergeRegionDto } from './dto/merge-region.dto';
 
 interface RegionUploadFiles {
@@ -85,6 +86,15 @@ export class DurmienteRegionsController {
   @Patch(':id/dm-notes')
   updateDmNotes(@Param('id') id: string, @Body() dto: UpdateDmNotesDto, @Req() req: any) {
     return this.regionsService.updateDmNotes(id, dto.dmNotes, req.user?.userId);
+  }
+
+  @Patch(':id/world-impact')
+  updateWorldImpact(
+    @Param('id') id: string,
+    @Body() dto: UpdateWorldImpactDto,
+    @Req() req: any,
+  ) {
+    return this.regionsService.updateWorldImpact(id, dto, req.user?.userId);
   }
 
   @Post(':id/merge')

@@ -12,9 +12,11 @@ import {
   canUserAccessDmItem,
   parseBooleanFlag,
 } from '../shared/utils/dm-visibility.util';
+import { UpdateWorldImpactDto } from '../shared/dtos/update-world-impact.dto';
+import { normalizeWorldEvents } from '../shared/utils/world-events.util';
 
 const INITIAL_FIELDS =
-  '_id id name description type x y imageUrl iconSize iconVariant stamps isPrivate ownerUserId dmNotesByUser';
+  '_id id name description type x y imageUrl iconSize iconVariant stamps isPrivate ownerUserId dmNotesByUser worldEvents';
 
 @Injectable()
 export class DurmientePlacesService {
@@ -143,6 +145,30 @@ export class DurmientePlacesService {
       return attachViewerDmNotes(doc, viewerUserId);
     }
     const updated = await model.findByIdAndUpdate(id, updateQuery, { new: true }).lean().exec();
+    if (!updated) throw new NotFoundException('Durmiente Place/Region not found');
+    return attachViewerDmNotes(updated, viewerUserId);
+  }
+
+  async updateWorldImpact(
+    id: string,
+    dto: UpdateWorldImpactDto,
+    viewerUserId?: string,
+  ): Promise<any> {
+    const { model, doc } = await this.getAccessibleDocAndModel(id, viewerUserId);
+    const setFields: Record<string, any> = {};
+    if (dto.description !== undefined) {
+      setFields.description = dto.description;
+    }
+    if (dto.worldEvents !== undefined) {
+      setFields.worldEvents = normalizeWorldEvents(dto.worldEvents);
+    }
+    if (Object.keys(setFields).length === 0) {
+      return attachViewerDmNotes(doc, viewerUserId);
+    }
+    const updated = await model
+      .findByIdAndUpdate(id, { $set: setFields }, { new: true })
+      .lean()
+      .exec();
     if (!updated) throw new NotFoundException('Durmiente Place/Region not found');
     return attachViewerDmNotes(updated, viewerUserId);
   }

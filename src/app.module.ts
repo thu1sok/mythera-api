@@ -22,6 +22,8 @@ import { DurmientePlacesModule } from './durmiente-places/durmiente-places.modul
 import { DurmienteRegionsModule } from './durmiente-regions/durmiente-regions.module';
 import { DurmienteRoadsModule } from './durmiente-roads/durmiente-roads.module';
 import { CharacterSheetsModule } from './character-sheets/character-sheets.module';
+import { CampaignsModule } from './campaigns/campaigns.module';
+import { CompendiumCreaturesModule } from './compendium-creatures/compendium-creatures.module';
 import * as dotenv from 'dotenv';
 import { ConfigModule } from '@nestjs/config';
 
@@ -61,6 +63,8 @@ dotenv.config();
     WikiHomeModule,
     CompendiumModule,
     CharacterSheetsModule,
+    CampaignsModule,
+    CompendiumCreaturesModule,
   ],
   exports: [],
   controllers: [],

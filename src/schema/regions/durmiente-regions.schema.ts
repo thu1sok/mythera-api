@@ -2,6 +2,7 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 import { PlaceDetailsSchema, PlaceDetails } from '../places/places.schema';
 import { RegionPointSchema, RegionPoint } from './regions.schema';
+import { WorldEvent, WorldEventSchema } from '../../shared/schemas/world-event.schema';
 
 export type DurmienteRegionDocument = DurmienteRegion & Document;
 export type DurmienteRegionKind = 'region' | 'march';
@@ -46,6 +47,9 @@ export class DurmienteRegion {
 
   @Prop({ type: Object, required: false, default: () => ({}) })
   dmNotesByUser?: Record<string, string>;
+
+  @Prop({ type: [WorldEventSchema], required: false, default: () => [] })
+  worldEvents?: WorldEvent[];
 
   @Prop({ type: PlaceDetailsSchema, required: false, default: () => ({}) })
   details?: PlaceDetails;

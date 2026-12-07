@@ -19,6 +19,8 @@ import {
   mergeDmNotesByUser,
   normalizeRegionPolygons,
 } from './utils/region-polygons.util';
+import { UpdateWorldImpactDto } from '../shared/dtos/update-world-impact.dto';
+import { normalizeWorldEvents } from '../shared/utils/world-events.util';
 
 @Injectable()
 export class DurmienteRegionsService {
@@ -249,6 +251,33 @@ export class DurmienteRegionsService {
     }
     const region = await this.durmienteRegionModel
       .findByIdAndUpdate(id, updateQuery, { new: true })
+      .lean()
+      .exec();
+    if (!region) throw new NotFoundException('Durmiente Region not found');
+    return this._formatResponse(region, viewerUserId);
+  }
+
+  async updateWorldImpact(
+    id: string,
+    dto: UpdateWorldImpactDto,
+    viewerUserId?: string,
+  ): Promise<any> {
+    const existing = await this.durmienteRegionModel.findById(id).lean().exec();
+    if (!existing || !canUserAccessDmItem(existing, viewerUserId)) {
+      throw new NotFoundException('Durmiente Region not found');
+    }
+    const setFields: Record<string, any> = {};
+    if (dto.description !== undefined) {
+      setFields.description = dto.description;
+    }
+    if (dto.worldEvents !== undefined) {
+      setFields.worldEvents = normalizeWorldEvents(dto.worldEvents);
+    }
+    if (Object.keys(setFields).length === 0) {
+      return this._formatResponse(existing, viewerUserId);
+    }
+    const region = await this.durmienteRegionModel
+      .findByIdAndUpdate(id, { $set: setFields }, { new: true })
       .lean()
       .exec();
     if (!region) throw new NotFoundException('Durmiente Region not found');

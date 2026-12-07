@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
+import { WorldEvent, WorldEventSchema } from '../../shared/schemas/world-event.schema';
 
 export type DurmienteRoadDocument = DurmienteRoad & Document;
 export type DurmienteRoadStyle = 'solid' | 'dashed' | 'dotted';
@@ -43,6 +44,9 @@ export class DurmienteRoad {
 
   @Prop({ type: Object, required: false, default: () => ({}) })
   dmNotesByUser?: Record<string, string>;
+
+  @Prop({ type: [WorldEventSchema], required: false, default: () => [] })
+  worldEvents?: WorldEvent[];
 }
 
 export const DurmienteRoadSchema = SchemaFactory.createForClass(DurmienteRoad);
