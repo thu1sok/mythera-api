@@ -6,6 +6,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Max,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -14,9 +15,138 @@ import { PartialType } from '@nestjs/mapped-types';
 import {
   CAMPAIGN_STATUSES,
   CampaignStatus,
+  DAY_PHASES,
+  DayPhase,
   HEX_EVENT_TYPES,
   HexEventType,
+  ROAD_TRAVEL_TYPES,
+  RoadTravelType,
+  TRANSPORT_MODES,
+  TransportMode,
 } from '../../schema/campaigns/campaign.schema';
+
+export class TransportSpeedConfigDto {
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  @Min(1)
+  foot?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  @Min(1)
+  horse?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  @Min(1)
+  cart?: number;
+}
+
+export class PartyMapPositionDto {
+  @IsNumber()
+  @Type(() => Number)
+  col: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  row: number;
+
+  @IsOptional()
+  @IsString()
+  adventureId?: string;
+
+  @IsOptional()
+  @IsString()
+  hexId?: string;
+}
+
+export class CampaignTravelClockDto {
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  @Min(1)
+  day?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  @Min(0)
+  @Max(24)
+  hourOfDay?: number;
+
+  @IsOptional()
+  @IsIn(DAY_PHASES)
+  phase?: DayPhase;
+
+  @IsOptional()
+  @IsIn(TRANSPORT_MODES)
+  transport?: TransportMode;
+
+  @IsOptional()
+  @IsIn(ROAD_TRAVEL_TYPES)
+  roadType?: RoadTravelType;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  @Min(0)
+  phaseProgress?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  @Min(0)
+  phaseShortRests?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  @Min(0)
+  totalDaysCounted?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  @Min(0)
+  totalHoursElapsed?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  @Min(0)
+  totalPhasesElapsed?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  @Min(0)
+  totalHexesTraveled?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  @Min(0)
+  shortRestsCount?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  @Min(0)
+  longRestsCount?: number;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => TransportSpeedConfigDto)
+  speedConfig?: TransportSpeedConfigDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PartyMapPositionDto)
+  partyPosition?: PartyMapPositionDto | null;
+}
 
 export class EncounterCreatureRefDto {
   @IsString()
@@ -173,6 +303,11 @@ export class CreateCampaignDto {
   @ValidateNested({ each: true })
   @Type(() => CampaignAdventureDto)
   adventures?: CampaignAdventureDto[];
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CampaignTravelClockDto)
+  travelClock?: CampaignTravelClockDto;
 }
 
 export class UpdateCampaignDto extends PartialType(CreateCampaignDto) {}

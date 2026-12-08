@@ -106,5 +106,64 @@ describe('CampaignsService', () => {
     expect(created.adventures[0].hexes[0].sideAdventures).toHaveLength(1);
     expect(created.adventures[0].hexes[0].sideAdventures[0].hexes).toHaveLength(1);
     expect(created.adventures[0].hexes[0].sideAdventures[0].hexes[0].events).toHaveLength(2);
+    expect(created.travelClock).toEqual({
+      day: 1,
+      hourOfDay: 6,
+      phase: 'morning',
+      transport: 'foot',
+      roadType: 'offroad',
+      phaseProgress: 0,
+      phaseShortRests: 0,
+      totalDaysCounted: 0,
+      totalHoursElapsed: 0,
+      totalPhasesElapsed: 0,
+      totalHexesTraveled: 0,
+      shortRestsCount: 0,
+      longRestsCount: 0,
+      speedConfig: { foot: 2, horse: 3, cart: 2 },
+      partyPosition: null,
+    });
+  });
+
+  it('persists custom travelClock state including transport, roadType, totalDaysCounted, and partyPosition', async () => {
+    const model = createMockModel();
+    const service = new CampaignsService(model);
+
+    const created = await service.createForUser(
+      {
+        title: 'Ruta del Norte',
+        travelClock: {
+          day: 3,
+          hourOfDay: 20,
+          phase: 'dusk',
+          transport: 'horse',
+          roadType: 'paved_road',
+          phaseProgress: 2,
+          totalDaysCounted: 2,
+          totalHoursElapsed: 62,
+          totalPhasesElapsed: 10,
+          totalHexesTraveled: 11,
+          shortRestsCount: 2,
+          longRestsCount: 2,
+          speedConfig: { foot: 2, horse: 3, cart: 2 },
+          partyPosition: { col: 114, row: 162, adventureId: 'adv_1', hexId: 'hex_114_162' },
+        },
+      },
+      'dm-user-42',
+    );
+
+    expect(created.travelClock.day).toBe(3);
+    expect(created.travelClock.hourOfDay).toBe(20);
+    expect(created.travelClock.phase).toBe('dusk');
+    expect(created.travelClock.transport).toBe('horse');
+    expect(created.travelClock.roadType).toBe('paved_road');
+    expect(created.travelClock.totalDaysCounted).toBe(2);
+    expect(created.travelClock.totalHoursElapsed).toBe(62);
+    expect(created.travelClock.partyPosition).toEqual({
+      col: 114,
+      row: 162,
+      adventureId: 'adv_1',
+      hexId: 'hex_114_162',
+    });
   });
 });

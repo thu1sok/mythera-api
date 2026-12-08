@@ -18,6 +18,103 @@ export type HexEventType = (typeof HEX_EVENT_TYPES)[number];
 export const CAMPAIGN_STATUSES = ['draft', 'active', 'completed'] as const;
 export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number];
 
+export const DAY_PHASES = ['night', 'morning', 'afternoon', 'dusk'] as const;
+export type DayPhase = (typeof DAY_PHASES)[number];
+
+export const TRANSPORT_MODES = ['foot', 'horse', 'cart'] as const;
+export type TransportMode = (typeof TRANSPORT_MODES)[number];
+
+export const ROAD_TRAVEL_TYPES = ['offroad', 'paved_road', 'road', 'trail'] as const;
+export type RoadTravelType = (typeof ROAD_TRAVEL_TYPES)[number];
+
+@Schema({ _id: false })
+export class TransportSpeedConfig {
+  @Prop({ required: false, default: 2 })
+  foot: number;
+
+  @Prop({ required: false, default: 3 })
+  horse: number;
+
+  @Prop({ required: false, default: 2 })
+  cart: number;
+}
+
+export const TransportSpeedConfigSchema =
+  SchemaFactory.createForClass(TransportSpeedConfig);
+
+@Schema({ _id: false })
+export class PartyMapPosition {
+  @Prop({ required: true })
+  col: number;
+
+  @Prop({ required: true })
+  row: number;
+
+  @Prop({ required: false, default: '' })
+  adventureId?: string;
+
+  @Prop({ required: false, default: '' })
+  hexId?: string;
+}
+
+export const PartyMapPositionSchema =
+  SchemaFactory.createForClass(PartyMapPosition);
+
+@Schema({ _id: false })
+export class CampaignTravelClock {
+  @Prop({ required: false, default: 1 })
+  day: number;
+
+  @Prop({ required: false, default: 6 })
+  hourOfDay: number;
+
+  @Prop({ required: false, enum: DAY_PHASES, default: 'morning' })
+  phase: DayPhase;
+
+  @Prop({ required: false, enum: TRANSPORT_MODES, default: 'foot' })
+  transport: TransportMode;
+
+  @Prop({ required: false, enum: ROAD_TRAVEL_TYPES, default: 'offroad' })
+  roadType: RoadTravelType;
+
+  @Prop({ required: false, default: 0 })
+  phaseProgress: number;
+
+  @Prop({ required: false, default: 0 })
+  phaseShortRests: number;
+
+  @Prop({ required: false, default: 0 })
+  totalDaysCounted: number;
+
+  @Prop({ required: false, default: 0 })
+  totalHoursElapsed: number;
+
+  @Prop({ required: false, default: 0 })
+  totalPhasesElapsed: number;
+
+  @Prop({ required: false, default: 0 })
+  totalHexesTraveled: number;
+
+  @Prop({ required: false, default: 0 })
+  shortRestsCount: number;
+
+  @Prop({ required: false, default: 0 })
+  longRestsCount: number;
+
+  @Prop({
+    type: TransportSpeedConfigSchema,
+    required: false,
+    default: () => ({ foot: 2, horse: 3, cart: 2 }),
+  })
+  speedConfig: TransportSpeedConfig;
+
+  @Prop({ type: PartyMapPositionSchema, required: false, default: null })
+  partyPosition?: PartyMapPosition | null;
+}
+
+export const CampaignTravelClockSchema =
+  SchemaFactory.createForClass(CampaignTravelClock);
+
 @Schema({ _id: false })
 export class EncounterCreatureRef {
   @Prop({ required: true })
@@ -150,6 +247,29 @@ export class Campaign {
 
   @Prop({ type: [CampaignAdventureSchema], required: false, default: () => [] })
   adventures?: CampaignAdventure[];
+
+  @Prop({
+    type: CampaignTravelClockSchema,
+    required: false,
+    default: () => ({
+      day: 1,
+      hourOfDay: 6,
+      phase: 'morning',
+      transport: 'foot',
+      roadType: 'offroad',
+      phaseProgress: 0,
+      phaseShortRests: 0,
+      totalDaysCounted: 0,
+      totalHoursElapsed: 0,
+      totalPhasesElapsed: 0,
+      totalHexesTraveled: 0,
+      shortRestsCount: 0,
+      longRestsCount: 0,
+      speedConfig: { foot: 2, horse: 3, cart: 2 },
+      partyPosition: null,
+    }),
+  })
+  travelClock?: CampaignTravelClock;
 }
 
 export const CampaignSchema = SchemaFactory.createForClass(Campaign);

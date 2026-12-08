@@ -11,13 +11,18 @@ import {
   Campaign,
   CampaignAdventure,
   CampaignDocument,
+  CampaignTravelClock,
+  DAY_PHASES,
   HexEvent,
+  ROAD_TRAVEL_TYPES,
   SideAdventure,
   SideAdventureHexCell,
+  TRANSPORT_MODES,
 } from '../schema/campaigns/campaign.schema';
 import {
   AdventureHexCellDto,
   CampaignAdventureDto,
+  CampaignTravelClockDto,
   CreateCampaignDto,
   HexEventDto,
   SideAdventureDto,
@@ -123,6 +128,115 @@ export class CampaignsService {
     return result;
   }
 
+  private resolvePhaseFromHour(hourOfDay: number): CampaignTravelClock['phase'] {
+    const h = ((hourOfDay % 24) + 24) % 24;
+    if (h < 6) return 'night';
+    if (h < 12) return 'morning';
+    if (h < 18) return 'afternoon';
+    return 'dusk';
+  }
+
+  private getPhaseStartHour(phase: CampaignTravelClock['phase']): number {
+    switch (phase) {
+      case 'night':
+        return 0;
+      case 'morning':
+        return 6;
+      case 'afternoon':
+        return 12;
+      case 'dusk':
+        return 18;
+      default:
+        return 6;
+    }
+  }
+
+  private normalizeTravelClock(raw?: CampaignTravelClockDto | null): CampaignTravelClock {
+    const day = Math.max(1, Math.trunc(Number(raw?.day ?? 1) || 1));
+    const rawPhase: CampaignTravelClock['phase'] =
+      raw?.phase && (DAY_PHASES as readonly string[]).includes(raw.phase)
+        ? raw.phase
+        : 'morning';
+    const hasExplicitHour =
+      raw?.hourOfDay !== undefined &&
+      raw?.hourOfDay !== null &&
+      Number.isFinite(Number(raw.hourOfDay));
+    const hourOfDay = hasExplicitHour
+      ? Math.round((((Number(raw.hourOfDay) % 24) + 24) % 24) * 100) / 100
+      : this.getPhaseStartHour(rawPhase);
+    const phase = this.resolvePhaseFromHour(hourOfDay);
+
+    const transport =
+      raw?.transport && (TRANSPORT_MODES as readonly string[]).includes(raw.transport)
+        ? raw.transport
+        : 'foot';
+    const roadType =
+      raw?.roadType && (ROAD_TRAVEL_TYPES as readonly string[]).includes(raw.roadType)
+        ? raw.roadType
+        : 'offroad';
+    const phaseProgress = Math.round((hourOfDay % 6) * 100) / 100;
+    const phaseShortRests = Math.max(0, Math.trunc(Number(raw?.phaseShortRests ?? 0) || 0));
+    const totalDaysCounted = Math.max(0, Math.trunc(Number(raw?.totalDaysCounted ?? 0) || 0));
+    const hasExplicitTotalHours =
+      raw?.totalHoursElapsed !== undefined &&
+      raw?.totalHoursElapsed !== null &&
+      Number.isFinite(Number(raw.totalHoursElapsed));
+    const totalHoursElapsed = hasExplicitTotalHours
+      ? Math.max(0, Math.round(Number(raw.totalHoursElapsed) * 100) / 100)
+      : Math.max(0, Math.trunc(Number(raw?.totalPhasesElapsed ?? 0) || 0) * 6);
+    const totalPhasesElapsed = Math.floor(totalHoursElapsed / 6);
+    const totalHexesTraveled = Math.max(
+      0,
+      Math.trunc(Number(raw?.totalHexesTraveled ?? 0) || 0),
+    );
+    const shortRestsCount = Math.max(0, Math.trunc(Number(raw?.shortRestsCount ?? 0) || 0));
+    const longRestsCount = Math.max(0, Math.trunc(Number(raw?.longRestsCount ?? 0) || 0));
+
+    const rawFoot = Math.max(1, Math.trunc(Number(raw?.speedConfig?.foot ?? 2) || 2));
+    const rawHorse = Math.max(1, Math.trunc(Number(raw?.speedConfig?.horse ?? 3) || 3));
+    const rawCart = Math.max(1, Math.trunc(Number(raw?.speedConfig?.cart ?? 2) || 2));
+    const speedConfig =
+      rawFoot === 1 && rawHorse === 2 && rawCart === 1
+        ? { foot: 2, horse: 3, cart: 2 }
+        : { foot: rawFoot, horse: rawHorse, cart: rawCart };
+
+    let partyPosition: CampaignTravelClock['partyPosition'] = null;
+    if (
+      raw?.partyPosition &&
+      Number.isFinite(Number(raw.partyPosition.col)) &&
+      Number.isFinite(Number(raw.partyPosition.row))
+    ) {
+      partyPosition = {
+        col: Math.trunc(Number(raw.partyPosition.col)),
+        row: Math.trunc(Number(raw.partyPosition.row)),
+        adventureId:
+          typeof raw.partyPosition.adventureId === 'string'
+            ? raw.partyPosition.adventureId.trim()
+            : '',
+        hexId:
+          typeof raw.partyPosition.hexId === 'string' ? raw.partyPosition.hexId.trim() : '',
+      };
+    }
+
+    return {
+      day,
+      hourOfDay,
+      phase,
+      transport,
+      roadType,
+      phaseProgress,
+      phaseShortRests,
+      totalDaysCounted,
+      totalHoursElapsed,
+      totalPhasesElapsed,
+      totalHexesTraveled,
+      shortRestsCount,
+      longRestsCount,
+      speedConfig,
+      partyPosition,
+    };
+  }
+
   private normalizeAdventures(adventures?: CampaignAdventureDto[]): CampaignAdventure[] {
     if (!Array.isArray(adventures)) return [];
     return adventures
@@ -167,6 +281,7 @@ export class CampaignsService {
       descriptionHtml: typeof dto.descriptionHtml === 'string' ? dto.descriptionHtml : '',
       status: dto.status ?? 'active',
       adventures: this.normalizeAdventures(dto.adventures),
+      travelClock: this.normalizeTravelClock(dto.travelClock),
     });
     const saved = await created.save();
     return typeof saved.toObject === 'function' ? saved.toObject() : saved;
@@ -190,6 +305,9 @@ export class CampaignsService {
     }
     if (dto.adventures !== undefined) {
       setFields.adventures = this.normalizeAdventures(dto.adventures);
+    }
+    if (dto.travelClock !== undefined) {
+      setFields.travelClock = this.normalizeTravelClock(dto.travelClock);
     }
 
     const updated = await this.campaignModel
