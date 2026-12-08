@@ -108,7 +108,7 @@ describe('CampaignsService', () => {
     expect(created.adventures[0].hexes[0].sideAdventures[0].hexes[0].events).toHaveLength(2);
     expect(created.travelClock).toEqual({
       day: 1,
-      hourOfDay: 6,
+      hourOfDay: 8,
       phase: 'morning',
       transport: 'foot',
       roadType: 'offroad',
@@ -134,7 +134,7 @@ describe('CampaignsService', () => {
         title: 'Ruta del Norte',
         travelClock: {
           day: 3,
-          hourOfDay: 20,
+          hourOfDay: 22,
           phase: 'dusk',
           transport: 'horse',
           roadType: 'paved_road',
@@ -153,7 +153,7 @@ describe('CampaignsService', () => {
     );
 
     expect(created.travelClock.day).toBe(3);
-    expect(created.travelClock.hourOfDay).toBe(20);
+    expect(created.travelClock.hourOfDay).toBe(22);
     expect(created.travelClock.phase).toBe('dusk');
     expect(created.travelClock.transport).toBe('horse');
     expect(created.travelClock.roadType).toBe('paved_road');

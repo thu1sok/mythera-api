@@ -128,26 +128,31 @@ export class CampaignsService {
     return result;
   }
 
-  private resolvePhaseFromHour(hourOfDay: number): CampaignTravelClock['phase'] {
+  private getCycleOffsetHours(hourOfDay: number): number {
     const h = ((hourOfDay % 24) + 24) % 24;
-    if (h < 6) return 'night';
-    if (h < 12) return 'morning';
-    if (h < 18) return 'afternoon';
-    return 'dusk';
+    return Math.round(((((h - 8) % 24) + 24) % 24) * 100) / 100;
+  }
+
+  private resolvePhaseFromHour(hourOfDay: number): CampaignTravelClock['phase'] {
+    const offset = this.getCycleOffsetHours(hourOfDay);
+    if (offset < 6) return 'morning';
+    if (offset < 12) return 'afternoon';
+    if (offset < 18) return 'dusk';
+    return 'night';
   }
 
   private getPhaseStartHour(phase: CampaignTravelClock['phase']): number {
     switch (phase) {
-      case 'night':
-        return 0;
       case 'morning':
-        return 6;
+        return 8;
       case 'afternoon':
-        return 12;
+        return 14;
       case 'dusk':
-        return 18;
+        return 20;
+      case 'night':
+        return 2;
       default:
-        return 6;
+        return 8;
     }
   }
 
@@ -174,7 +179,7 @@ export class CampaignsService {
       raw?.roadType && (ROAD_TRAVEL_TYPES as readonly string[]).includes(raw.roadType)
         ? raw.roadType
         : 'offroad';
-    const phaseProgress = Math.round((hourOfDay % 6) * 100) / 100;
+    const phaseProgress = Math.round((this.getCycleOffsetHours(hourOfDay) % 6) * 100) / 100;
     const phaseShortRests = Math.max(0, Math.trunc(Number(raw?.phaseShortRests ?? 0) || 0));
     const totalDaysCounted = Math.max(0, Math.trunc(Number(raw?.totalDaysCounted ?? 0) || 0));
     const hasExplicitTotalHours =

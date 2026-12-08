@@ -18,7 +18,7 @@ export type HexEventType = (typeof HEX_EVENT_TYPES)[number];
 export const CAMPAIGN_STATUSES = ['draft', 'active', 'completed'] as const;
 export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number];
 
-export const DAY_PHASES = ['night', 'morning', 'afternoon', 'dusk'] as const;
+export const DAY_PHASES = ['morning', 'afternoon', 'dusk', 'night'] as const;
 export type DayPhase = (typeof DAY_PHASES)[number];
 
 export const TRANSPORT_MODES = ['foot', 'horse', 'cart'] as const;
@@ -65,7 +65,7 @@ export class CampaignTravelClock {
   @Prop({ required: false, default: 1 })
   day: number;
 
-  @Prop({ required: false, default: 6 })
+  @Prop({ required: false, default: 8 })
   hourOfDay: number;
 
   @Prop({ required: false, enum: DAY_PHASES, default: 'morning' })
@@ -253,7 +253,7 @@ export class Campaign {
     required: false,
     default: () => ({
       day: 1,
-      hourOfDay: 6,
+      hourOfDay: 8,
       phase: 'morning',
       transport: 'foot',
       roadType: 'offroad',
