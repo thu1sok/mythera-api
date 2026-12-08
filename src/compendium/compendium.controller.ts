@@ -7,6 +7,7 @@ import {
   Patch,
   Post,
   Query,
+  Req,
 } from '@nestjs/common';
 import { CompendiumService } from './compendium.service';
 import { FeatCategory } from '../schema/wiki/compendium/compendium-feat.schema';
@@ -26,8 +27,8 @@ export class CompendiumController {
   }
 
   @Get('export')
-  async getFullExport() {
-    return this.compendiumService.getFullExport();
+  async getFullExport(@Req() req: any) {
+    return this.compendiumService.getFullExport(req.user?.userId);
   }
 
   // ==========================================
@@ -154,28 +155,40 @@ export class CompendiumController {
   // 6. OBJETOS, ARMAS Y EQUIPO
   // ==========================================
   @Get('items')
-  async findAllItems(@Query('category') category?: ItemCategory) {
-    return this.compendiumService.findAllItems(category);
+  async findAllItems(
+    @Query('category') category: ItemCategory | undefined,
+    @Req() req: any,
+  ) {
+    return this.compendiumService.findAllItems(category, req.user?.userId);
   }
 
   @Get('items/:slug')
-  async findItemBySlug(@Param('slug') slug: string) {
-    return this.compendiumService.findItemBySlug(slug);
+  async findItemBySlug(@Param('slug') slug: string, @Req() req: any) {
+    return this.compendiumService.findItemBySlug(slug, req.user?.userId);
   }
 
   @Post('items')
-  async createItem(@Body() body: any) {
-    return this.compendiumService.createItem(body);
+  async createItem(@Body() body: any, @Req() req: any) {
+    return this.compendiumService.createItem(body, req.user?.userId);
+  }
+
+  @Patch('items/:id/publish')
+  async publishItem(@Param('id') id: string, @Req() req: any) {
+    return this.compendiumService.publishItem(id, req.user?.userId);
   }
 
   @Patch('items/:id')
-  async updateItem(@Param('id') id: string, @Body() body: any) {
-    return this.compendiumService.updateItem(id, body);
+  async updateItem(
+    @Param('id') id: string,
+    @Body() body: any,
+    @Req() req: any,
+  ) {
+    return this.compendiumService.updateItem(id, body, req.user?.userId);
   }
 
   @Delete('items/:id')
-  async deleteItem(@Param('id') id: string) {
-    await this.compendiumService.deleteItem(id);
+  async deleteItem(@Param('id') id: string, @Req() req: any) {
+    await this.compendiumService.deleteItem(id, req.user?.userId);
     return { message: 'Objeto eliminado correctamente' };
   }
 

@@ -163,6 +163,25 @@ export class EncounterCreatureRefDto {
   notes?: string;
 }
 
+export class TreasureItemRefDto {
+  @IsString()
+  @IsNotEmpty()
+  itemId: string;
+
+  @IsOptional()
+  @IsString()
+  itemSlug?: string;
+
+  @IsNumber()
+  @Type(() => Number)
+  @Min(1)
+  quantity: number;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
 export class HexEventDto {
   @IsOptional()
   @IsString()
@@ -189,6 +208,12 @@ export class HexEventDto {
   @ValidateNested({ each: true })
   @Type(() => EncounterCreatureRefDto)
   creatures?: EncounterCreatureRefDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => TreasureItemRefDto)
+  treasureItems?: TreasureItemRefDto[];
 }
 
 export class SideAdventureHexCellDto {

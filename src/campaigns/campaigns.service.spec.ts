@@ -80,7 +80,14 @@ describe('CampaignsService', () => {
                         col: 13,
                         row: 8,
                         events: [
-                          { type: 'treasure', title: 'Cofre', descriptionHtml: '<p>50 PO</p>' },
+                          {
+                            type: 'treasure',
+                            title: 'Cofre',
+                            descriptionHtml: '<p>50 PO</p>',
+                            treasureItems: [
+                              { itemId: 'item-1', itemSlug: 'capa-sombras', quantity: 1, notes: 'Envuelta en tela' },
+                            ],
+                          },
                           { type: 'quick_note', title: 'Nota cueva', descriptionHtml: '<p>Trampa desactivable</p>' },
                         ],
                       },
@@ -106,6 +113,9 @@ describe('CampaignsService', () => {
     expect(created.adventures[0].hexes[0].sideAdventures).toHaveLength(1);
     expect(created.adventures[0].hexes[0].sideAdventures[0].hexes).toHaveLength(1);
     expect(created.adventures[0].hexes[0].sideAdventures[0].hexes[0].events).toHaveLength(2);
+    expect(created.adventures[0].hexes[0].sideAdventures[0].hexes[0].events[0].treasureItems).toEqual([
+      { itemId: 'item-1', itemSlug: 'capa-sombras', quantity: 1, notes: 'Envuelta en tela' },
+    ]);
     expect(created.travelClock).toEqual({
       day: 1,
       hourOfDay: 8,

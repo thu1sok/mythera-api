@@ -131,6 +131,24 @@ export const EncounterCreatureRefSchema =
   SchemaFactory.createForClass(EncounterCreatureRef);
 
 @Schema({ _id: false })
+export class TreasureItemRef {
+  @Prop({ required: true })
+  itemId: string;
+
+  @Prop({ required: false, default: '' })
+  itemSlug?: string;
+
+  @Prop({ required: true, default: 1 })
+  quantity: number;
+
+  @Prop({ required: false, default: '' })
+  notes?: string;
+}
+
+export const TreasureItemRefSchema =
+  SchemaFactory.createForClass(TreasureItemRef);
+
+@Schema({ _id: false })
 export class HexEvent {
   @Prop({ required: true })
   id: string;
@@ -149,6 +167,9 @@ export class HexEvent {
 
   @Prop({ type: [EncounterCreatureRefSchema], required: false, default: () => [] })
   creatures?: EncounterCreatureRef[];
+
+  @Prop({ type: [TreasureItemRefSchema], required: false, default: () => [] })
+  treasureItems?: TreasureItemRef[];
 }
 
 export const HexEventSchema = SchemaFactory.createForClass(HexEvent);

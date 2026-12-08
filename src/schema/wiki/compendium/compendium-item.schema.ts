@@ -3,8 +3,25 @@ import { Document } from 'mongoose';
 
 export type CompendiumItemDocument = CompendiumItem & Document;
 
-/** Las del documento EQUIPO Y TESOROS. Las Herramientas y Materiales van en TOOL. */
-export type ItemCategory = 'WEAPON' | 'ARMOR' | 'SHIELD' | 'AMMUNITION' | 'TOOL';
+/** Categorías del compendio de objetos: armas, armaduras, escudos, munición, herramientas, equipables y mochila/tesoros. */
+export type ItemCategory =
+  | 'WEAPON'
+  | 'ARMOR'
+  | 'SHIELD'
+  | 'AMMUNITION'
+  | 'TOOL'
+  | 'EQUIPMENT'
+  | 'GEAR';
+
+export const ITEM_CATEGORIES: readonly ItemCategory[] = [
+  'WEAPON',
+  'ARMOR',
+  'SHIELD',
+  'AMMUNITION',
+  'TOOL',
+  'EQUIPMENT',
+  'GEAR',
+];
 
 /**
  * El equipo que se compra: armas, armaduras, municion, paquetes, utiles,
@@ -30,12 +47,23 @@ export class CompendiumItem {
 
   @Prop({
     required: true,
-    enum: ['WEAPON', 'ARMOR', 'SHIELD', 'AMMUNITION', 'TOOL'],
+    enum: ['WEAPON', 'ARMOR', 'SHIELD', 'AMMUNITION', 'TOOL', 'EQUIPMENT', 'GEAR'],
   })
   category: ItemCategory;
 
   @Prop({ default: false })
   isDefault: boolean;
+
+  /** Visibilidad DM: los objetos creados desde tesoros de campaña nacen privados hasta que el DM los publica. */
+  @Prop({ required: false, default: false, index: true })
+  isPrivate?: boolean;
+
+  @Prop({ required: false, default: null, index: true })
+  ownerUserId?: string | null;
+
+  /** Nombre de campaña/origen opcional (p. ej. tesoro creado desde una campaña). */
+  @Prop({ required: false, default: '' })
+  sourceLabel?: string;
 
   // --- precio y peso, comunes a todo ---------------------------------------
   /** Tal y como se muestra: '15 PO', '5 PP', '1 PC'. */
@@ -49,6 +77,22 @@ export class CompendiumItem {
   /** En kilos. El SRD lo da en libras. */
   @Prop({ default: '' })
   weight: string;
+
+  /** Bonificador de mejora (+ataque/daño en armas, +CA en armaduras y escudos). */
+  @Prop({ required: false })
+  enhancementBonus?: number;
+
+  /** Detalle breve opcional (efecto rápido en equipables y objetos generales). */
+  @Prop({ required: false })
+  detail?: string;
+
+  /** Descripción detallada del objeto, historia o reglas especiales. */
+  @Prop({ required: false })
+  description?: string;
+
+  /** Claves de habilidades en las que este objeto otorga competencia (ej. ['sigilo'], ['historia']). */
+  @Prop({ type: [String], default: undefined })
+  grantedSkillProficiencies?: string[];
 
   // --- armas ---------------------------------------------------------------
   @Prop({ required: false })

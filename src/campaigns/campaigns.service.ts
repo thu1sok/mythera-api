@@ -64,6 +64,16 @@ export class CampaignsService {
                 notes: typeof c.notes === 'string' ? c.notes.trim() : '',
               }))
           : [],
+        treasureItems: Array.isArray(e.treasureItems)
+          ? e.treasureItems
+              .filter((it) => it && typeof it.itemId === 'string' && it.itemId.trim().length > 0)
+              .map((it) => ({
+                itemId: String(it.itemId).trim(),
+                itemSlug: typeof it.itemSlug === 'string' ? it.itemSlug.trim() : '',
+                quantity: Math.max(1, Math.trunc(Number(it.quantity) || 1)),
+                notes: typeof it.notes === 'string' ? it.notes.trim() : '',
+              }))
+          : [],
       }));
   }
 

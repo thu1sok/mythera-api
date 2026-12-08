@@ -31,8 +31,13 @@ import {
 import {
   CompendiumItem,
   CompendiumItemDocument,
+  ITEM_CATEGORIES,
   ItemCategory,
 } from '../schema/wiki/compendium/compendium-item.schema';
+import {
+  buildDmVisibilityFilter,
+  canUserAccessDmItem,
+} from '../shared/utils/dm-visibility.util';
 import {
   CompendiumCondition,
   CompendiumConditionDocument,
@@ -235,7 +240,7 @@ export class CompendiumService implements OnModuleInit {
     return COMPENDIUM_CATALOGS;
   }
 
-  async getFullExport() {
+  async getFullExport(viewerUserId?: string) {
     const [
       traits,
       originFeats,
@@ -254,7 +259,7 @@ export class CompendiumService implements OnModuleInit {
       this.findAllStyles(),
       this.findAllArchetypes(),
       this.findAllRaces(),
-      this.findAllItems(),
+      this.findAllItems(undefined, viewerUserId),
       this.findAllConditions(),
     ]);
 
@@ -539,23 +544,249 @@ export class CompendiumService implements OnModuleInit {
   // ==========================================
   // 6. EQUIPO (ITEMS)
   // ==========================================
-  async findAllItems(category?: ItemCategory): Promise<CompendiumItem[]> {
-    const filter = category ? { category } : {};
+  private formatCopperLabel(costInCopper: number): string {
+    if (!Number.isFinite(costInCopper) || costInCopper <= 0) return '';
+    const cp = Math.trunc(costInCopper);
+    const po = Math.floor(cp / 100);
+    const remAfterPo = cp % 100;
+    const pp = Math.floor(remAfterPo / 10);
+    const pc = remAfterPo % 10;
+    const parts: string[] = [];
+    if (po > 0) parts.push(`${po} PO`);
+    if (pp > 0) parts.push(`${pp} PP`);
+    if (pc > 0) parts.push(`${pc} PC`);
+    return parts.join(' ');
+  }
+
+  private normalizeCustomItemFields(dto: Partial<CompendiumItem>): Partial<CompendiumItem> {
+    const category: ItemCategory =
+      dto.category && ITEM_CATEGORIES.includes(dto.category) ? dto.category : 'GEAR';
+    const costInCopper =
+      dto.costInCopper !== undefined && Number.isFinite(Number(dto.costInCopper))
+        ? Math.max(-1, Math.trunc(Number(dto.costInCopper)))
+        : 0;
+    const cost =
+      typeof dto.cost === 'string' && dto.cost.trim()
+        ? dto.cost.trim()
+        : costInCopper > 0
+          ? this.formatCopperLabel(costInCopper)
+          : '';
+    const enhancementBonus =
+      dto.enhancementBonus !== undefined &&
+      dto.enhancementBonus !== null &&
+      Number.isFinite(Number(dto.enhancementBonus)) &&
+      Math.trunc(Number(dto.enhancementBonus)) !== 0
+        ? Math.trunc(Number(dto.enhancementBonus))
+        : undefined;
+
+    const grantedSkillProficiencies = Array.isArray(dto.grantedSkillProficiencies)
+      ? Array.from(
+          new Set(
+            dto.grantedSkillProficiencies
+              .map((s) => String(s || '').trim())
+              .filter(Boolean),
+          ),
+        )
+      : undefined;
+
+    const base: Partial<CompendiumItem> = {
+      name: String(dto.name || 'Objeto sin nombre').trim(),
+      category,
+      cost,
+      costInCopper,
+      weight: typeof dto.weight === 'string' ? dto.weight.trim() : '',
+      ...(enhancementBonus !== undefined ? { enhancementBonus } : { enhancementBonus: undefined }),
+      detail: typeof dto.detail === 'string' ? dto.detail.trim() : '',
+      description: typeof dto.description === 'string' ? dto.description.trim() : '',
+      notes: typeof dto.notes === 'string' ? dto.notes.trim() : '',
+      sourceLabel: typeof dto.sourceLabel === 'string' ? dto.sourceLabel.trim() : '',
+      grantedSkillProficiencies:
+        grantedSkillProficiencies && grantedSkillProficiencies.length > 0
+          ? grantedSkillProficiencies
+          : undefined,
+    };
+
+    if (category === 'WEAPON') {
+      const properties: string[] = [];
+      if (dto.finesse) properties.push('Sutil');
+      if (dto.light) properties.push('Ligera');
+      if (dto.heavy) properties.push('Pesada');
+      if (dto.reach) properties.push('Alcance');
+      if (dto.twoHanded) properties.push('A Dos Manos');
+      if (dto.versatileDamage && !dto.twoHanded) {
+        properties.push(`Versátil (${String(dto.versatileDamage).trim()})`);
+      }
+      const rangeNormal =
+        dto.rangeNormal !== undefined && Number.isFinite(Number(dto.rangeNormal))
+          ? Math.max(5, Math.trunc(Number(dto.rangeNormal)))
+          : undefined;
+      const rangeMax =
+        dto.rangeMax !== undefined && Number.isFinite(Number(dto.rangeMax))
+          ? Math.max(10, Math.trunc(Number(dto.rangeMax)))
+          : undefined;
+      const hasRange = dto.melee === false || Boolean(dto.thrown) || Boolean(dto.ammunition);
+      if (dto.thrown) {
+        properties.push(
+          rangeNormal && rangeMax ? `Arrojadiza (${rangeNormal}/${rangeMax})` : 'Arrojadiza',
+        );
+      }
+      if (dto.ammunition) {
+        properties.push(
+          rangeNormal && rangeMax ? `Munición (${rangeNormal}/${rangeMax})` : 'Munición',
+        );
+      }
+      if (dto.loading) properties.push('Recarga');
+
+      Object.assign(base, {
+        group: typeof dto.group === 'string' && dto.group.trim() ? dto.group.trim() : 'armas_simples',
+        melee: dto.melee !== false,
+        damage: typeof dto.damage === 'string' && dto.damage.trim() ? dto.damage.trim() : '1d6',
+        damageType:
+          typeof dto.damageType === 'string' && dto.damageType.trim()
+            ? dto.damageType.trim()
+            : 'cortante',
+        properties:
+          Array.isArray(dto.properties) && dto.properties.length > 0
+            ? dto.properties.map((p) => String(p).trim()).filter(Boolean)
+            : properties,
+        mastery: typeof dto.mastery === 'string' && dto.mastery.trim() ? dto.mastery.trim() : undefined,
+        finesse: Boolean(dto.finesse),
+        light: Boolean(dto.light),
+        heavy: Boolean(dto.heavy),
+        reach: Boolean(dto.reach),
+        twoHanded: Boolean(dto.twoHanded),
+        versatileDamage:
+          !dto.twoHanded && typeof dto.versatileDamage === 'string' && dto.versatileDamage.trim()
+            ? dto.versatileDamage.trim()
+            : undefined,
+        thrown: Boolean(dto.thrown),
+        ammunition: Boolean(dto.ammunition),
+        loading: Boolean(dto.loading),
+        rangeNormal: hasRange ? (rangeNormal ?? 20) : undefined,
+        rangeMax: hasRange ? (rangeMax ?? 60) : undefined,
+        ammoSlug:
+          dto.ammunition && typeof dto.ammoSlug === 'string' && dto.ammoSlug.trim()
+            ? dto.ammoSlug.trim()
+            : undefined,
+      });
+    } else if (category === 'ARMOR') {
+      const baseArmorClass = Math.max(1, Math.trunc(Number(dto.baseArmorClass ?? 11) || 11));
+      const ignoresDex = Boolean(dto.ignoresDex);
+      const maxDexBonus =
+        !ignoresDex &&
+        dto.maxDexBonus !== undefined &&
+        dto.maxDexBonus !== null &&
+        Number.isFinite(Number(dto.maxDexBonus))
+          ? Math.max(0, Math.trunc(Number(dto.maxDexBonus)))
+          : undefined;
+      const armorType =
+        dto.armorType === 'Media' || dto.armorType === 'Pesada' ? dto.armorType : 'Ligera';
+      const enh = enhancementBonus ?? 0;
+      const enhText = enh ? ` (${enh > 0 ? '+' : ''}${enh})` : '';
+      const computedArmorClass = ignoresDex
+        ? `${baseArmorClass + enh}${enhText}`
+        : maxDexBonus !== undefined
+          ? `${baseArmorClass + enh}${enhText} + mod. Destreza (máx. ${maxDexBonus})`
+          : `${baseArmorClass + enh}${enhText} + mod. Destreza`;
+
+      Object.assign(base, {
+        armorType,
+        baseArmorClass,
+        armorClass:
+          typeof dto.armorClass === 'string' && dto.armorClass.trim()
+            ? dto.armorClass.trim()
+            : computedArmorClass,
+        ignoresDex,
+        maxDexBonus,
+        strengthRequirement:
+          typeof dto.strengthRequirement === 'string' && dto.strengthRequirement.trim()
+            ? dto.strengthRequirement.trim()
+            : undefined,
+        stealthDisadvantage: Boolean(dto.stealthDisadvantage),
+      });
+    } else if (category === 'SHIELD') {
+      const baseArmorClass = Math.max(1, Math.trunc(Number(dto.baseArmorClass ?? 2) || 2));
+      const enh = enhancementBonus ?? 0;
+      const computedShieldAc = enh
+        ? `+${baseArmorClass + enh} (+${baseArmorClass} base, ${enh > 0 ? '+' : ''}${enh} mejora)`
+        : `+${baseArmorClass}`;
+
+      Object.assign(base, {
+        armorType: 'Escudo',
+        baseArmorClass,
+        armorClass:
+          typeof dto.armorClass === 'string' && dto.armorClass.trim()
+            ? dto.armorClass.trim()
+            : computedShieldAc,
+      });
+    } else if (category === 'AMMUNITION') {
+      const amount = Math.max(1, Math.trunc(Number(dto.amount ?? dto.maxUses ?? 20) || 20));
+      Object.assign(base, {
+        amount,
+        maxUses: amount,
+        storedIn: typeof dto.storedIn === 'string' ? dto.storedIn.trim() : undefined,
+      });
+    } else if (category === 'TOOL') {
+      const maxUses =
+        dto.maxUses !== undefined && Number(dto.maxUses) > 0
+          ? Math.max(1, Math.trunc(Number(dto.maxUses)))
+          : 10;
+      Object.assign(base, {
+        toolGroup:
+          typeof dto.toolGroup === 'string' && dto.toolGroup.trim()
+            ? dto.toolGroup.trim()
+            : undefined,
+        maxUses,
+      });
+    } else {
+      const maxUses =
+        dto.maxUses !== undefined && Number(dto.maxUses) > 0
+          ? Math.max(1, Math.trunc(Number(dto.maxUses)))
+          : undefined;
+      Object.assign(base, {
+        maxUses,
+      });
+    }
+
+    return base;
+  }
+
+  async findAllItems(
+    category?: ItemCategory,
+    viewerUserId?: string,
+  ): Promise<CompendiumItem[]> {
+    const visibilityFilter = buildDmVisibilityFilter(viewerUserId);
+    const filter = category
+      ? { $and: [{ category }, visibilityFilter] }
+      : visibilityFilter;
     return this.itemModel
       .find(filter)
       .sort({ category: 1, costInCopper: 1, name: 1 })
       .exec();
   }
 
-  async findItemBySlug(slug: string): Promise<CompendiumItem | null> {
-    return this.itemModel.findOne({ slug }).exec();
+  async findItemBySlug(
+    slug: string,
+    viewerUserId?: string,
+  ): Promise<CompendiumItem | null> {
+    const item = await this.itemModel.findOne({ slug }).exec();
+    if (!item || !canUserAccessDmItem(item, viewerUserId)) {
+      return null;
+    }
+    return item;
   }
 
-  async createItem(dto: Partial<CompendiumItem>): Promise<CompendiumItem> {
+  async createItem(
+    dto: Partial<CompendiumItem>,
+    ownerUserId?: string,
+  ): Promise<CompendiumItem> {
+    const normalized = this.normalizeCustomItemFields(dto);
     const payload = {
-      ...dto,
-      slug: this.slugify(dto.name || 'objeto'),
+      ...normalized,
+      slug: this.slugify(normalized.name || 'objeto'),
       isDefault: false,
+      isPrivate: Boolean(dto.isPrivate),
+      ownerUserId: ownerUserId ? String(ownerUserId) : null,
     };
     const created = new this.itemModel(payload);
     return created.save();
@@ -564,9 +795,10 @@ export class CompendiumService implements OnModuleInit {
   async updateItem(
     id: string,
     dto: Partial<CompendiumItem>,
+    viewerUserId?: string,
   ): Promise<CompendiumItem> {
     const existing = await this.itemModel.findById(id).exec();
-    if (!existing) {
+    if (!existing || !canUserAccessDmItem(existing, viewerUserId)) {
       throw new NotFoundException('Objeto no encontrado');
     }
     if (existing.isDefault) {
@@ -575,15 +807,89 @@ export class CompendiumService implements OnModuleInit {
       );
     }
 
-    const { isDefault, slug, ...safeUpdate } = dto as any;
+    const mergedInput: Partial<CompendiumItem> = {
+      ...(existing.toObject ? existing.toObject() : existing),
+      ...dto,
+    };
+    const normalized = this.normalizeCustomItemFields(mergedInput);
+    const optionalKeys: Array<keyof CompendiumItem> = [
+      'enhancementBonus',
+      'grantedSkillProficiencies',
+      'damage',
+      'damageType',
+      'properties',
+      'mastery',
+      'group',
+      'melee',
+      'finesse',
+      'versatileDamage',
+      'light',
+      'heavy',
+      'reach',
+      'thrown',
+      'ammunition',
+      'loading',
+      'twoHanded',
+      'rangeNormal',
+      'rangeMax',
+      'ammoSlug',
+      'armorClass',
+      'baseArmorClass',
+      'maxDexBonus',
+      'ignoresDex',
+      'armorType',
+      'strengthRequirement',
+      'stealthDisadvantage',
+      'amount',
+      'storedIn',
+      'toolGroup',
+      'maxUses',
+    ];
+
+    const $set: Record<string, any> = {
+      ...(dto.isPrivate !== undefined ? { isPrivate: Boolean(dto.isPrivate) } : {}),
+    };
+    const $unset: Record<string, ''> = {};
+
+    for (const [k, v] of Object.entries(normalized)) {
+      if (v !== undefined) {
+        $set[k] = v;
+      }
+    }
+    for (const key of optionalKeys) {
+      if ((normalized as any)[key] === undefined) {
+        $unset[key] = '';
+      }
+    }
+
+    const updateOp: Record<string, any> = { $set };
+    if (Object.keys($unset).length > 0) {
+      updateOp.$unset = $unset;
+    }
+
     return this.itemModel
-      .findByIdAndUpdate(id, { $set: safeUpdate }, { new: true })
+      .findByIdAndUpdate(id, updateOp, { new: true })
       .exec();
   }
 
-  async deleteItem(id: string): Promise<void> {
+  async publishItem(
+    id: string,
+    viewerUserId?: string,
+  ): Promise<CompendiumItem> {
     const existing = await this.itemModel.findById(id).exec();
-    if (!existing) {
+    if (!existing || !canUserAccessDmItem(existing, viewerUserId)) {
+      throw new NotFoundException('Objeto no encontrado');
+    }
+    if (existing.isDefault) {
+      return existing;
+    }
+    existing.isPrivate = false;
+    return existing.save();
+  }
+
+  async deleteItem(id: string, viewerUserId?: string): Promise<void> {
+    const existing = await this.itemModel.findById(id).exec();
+    if (!existing || !canUserAccessDmItem(existing, viewerUserId)) {
       throw new NotFoundException('Objeto no encontrado');
     }
     if (existing.isDefault) {
