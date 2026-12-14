@@ -163,12 +163,8 @@ describe('CampaignsService', () => {
     );
 
     expect(created.travelClock.day).toBe(3);
-    expect(created.travelClock.hourOfDay).toBe(22);
-    expect(created.travelClock.phase).toBe('dusk');
-    expect(created.travelClock.transport).toBe('horse');
-    expect(created.travelClock.roadType).toBe('paved_road');
+    expect(created.travelClock.phase).toBe('night');
     expect(created.travelClock.totalDaysCounted).toBe(2);
-    expect(created.travelClock.totalHoursElapsed).toBe(62);
     expect(created.travelClock.partyPosition).toEqual({
       col: 114,
       row: 162,

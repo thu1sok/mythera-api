@@ -387,6 +387,10 @@ export class CreateCreatureDto {
 
   @IsOptional()
   @IsBoolean()
+  isNpc?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
   isPrivate?: boolean;
 }
 
@@ -399,6 +403,10 @@ export class SaveCreatureFeatureTemplateDto extends CreatureFeatureDto {
   @IsOptional()
   @IsString()
   sourceCreatureName?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isNpc?: boolean;
 
   @IsOptional()
   @IsBoolean()

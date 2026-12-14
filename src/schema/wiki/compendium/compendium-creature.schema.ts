@@ -299,6 +299,9 @@ export class CompendiumCreature {
   descriptionHtml?: string;
 
   @Prop({ required: false, default: false })
+  isNpc?: boolean;
+
+  @Prop({ required: false, default: false })
   isPrivate?: boolean;
 
   @Prop({ required: false, default: null, index: true })

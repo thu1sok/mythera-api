@@ -406,6 +406,7 @@ export class CompendiumCreaturesService {
       legendaryActions: this.normalizeFeatures(dto.legendaryActions),
       lairEffectsHtml: dto.lairEffectsHtml || '',
       descriptionHtml: dto.descriptionHtml || '',
+      isNpc: Boolean(dto.isNpc),
       isPrivate,
       ownerUserId: ownerUserId ? String(ownerUserId) : null,
     });
@@ -493,6 +494,9 @@ export class CompendiumCreaturesService {
     }
     if (dto.legendaryActionsIntro !== undefined) {
       setFields.legendaryActionsIntro = dto.legendaryActionsIntro.trim();
+    }
+    if (dto.isNpc !== undefined) {
+      setFields.isNpc = Boolean(dto.isNpc);
     }
     if (dto.legendaryActions !== undefined) {
       setFields.legendaryActions = this.normalizeFeatures(dto.legendaryActions);

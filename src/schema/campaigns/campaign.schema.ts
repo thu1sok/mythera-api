@@ -4,6 +4,7 @@ import { Document } from 'mongoose';
 export type CampaignDocument = Campaign & Document;
 
 export const HEX_EVENT_TYPES = [
+  'event',
   'encounter',
   'trap',
   'treasure',
@@ -14,6 +15,18 @@ export const HEX_EVENT_TYPES = [
 ] as const;
 
 export type HexEventType = (typeof HEX_EVENT_TYPES)[number];
+
+export const HEX_SUB_EVENT_TYPES = [
+  'encounter',
+  'trap',
+  'treasure',
+  'npc_roleplay',
+  'challenge',
+  'rest_zone',
+  'quick_note',
+] as const;
+
+export type HexSubEventType = (typeof HEX_SUB_EVENT_TYPES)[number];
 
 export const CAMPAIGN_STATUSES = ['draft', 'active', 'completed'] as const;
 export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number];
@@ -149,11 +162,37 @@ export const TreasureItemRefSchema =
   SchemaFactory.createForClass(TreasureItemRef);
 
 @Schema({ _id: false })
+export class HexSubEvent {
+  @Prop({ required: true })
+  id: string;
+
+  @Prop({ required: true, enum: HEX_SUB_EVENT_TYPES })
+  type: HexSubEventType;
+
+  @Prop({ required: true })
+  title: string;
+
+  @Prop({ required: false, default: '' })
+  descriptionHtml?: string;
+
+  @Prop({ required: false, default: false })
+  completed?: boolean;
+
+  @Prop({ type: [EncounterCreatureRefSchema], required: false, default: () => [] })
+  creatures?: EncounterCreatureRef[];
+
+  @Prop({ type: [TreasureItemRefSchema], required: false, default: () => [] })
+  treasureItems?: TreasureItemRef[];
+}
+
+export const HexSubEventSchema = SchemaFactory.createForClass(HexSubEvent);
+
+@Schema({ _id: false })
 export class HexEvent {
   @Prop({ required: true })
   id: string;
 
-  @Prop({ required: true, enum: HEX_EVENT_TYPES })
+  @Prop({ required: true, enum: HEX_EVENT_TYPES, default: 'event' })
   type: HexEventType;
 
   @Prop({ required: true })
@@ -170,6 +209,9 @@ export class HexEvent {
 
   @Prop({ type: [TreasureItemRefSchema], required: false, default: () => [] })
   treasureItems?: TreasureItemRef[];
+
+  @Prop({ type: [HexSubEventSchema], required: false, default: () => [] })
+  subEvents?: HexSubEvent[];
 }
 
 export const HexEventSchema = SchemaFactory.createForClass(HexEvent);
@@ -246,6 +288,9 @@ export class CampaignAdventure {
   @Prop({ required: false, default: '' })
   descriptionHtml?: string;
 
+  @Prop({ required: false, default: '' })
+  imageUrl?: string;
+
   @Prop({ type: [AdventureHexCellSchema], required: false, default: () => [] })
   hexes?: AdventureHexCell[];
 }
@@ -263,8 +308,14 @@ export class Campaign {
   @Prop({ required: false, default: '' })
   descriptionHtml?: string;
 
+  @Prop({ required: false, default: '' })
+  imageUrl?: string;
+
   @Prop({ required: false, enum: CAMPAIGN_STATUSES, default: 'active' })
   status?: CampaignStatus;
+
+  @Prop({ type: [String], required: false, default: () => [] })
+  playerCharacterIds?: string[];
 
   @Prop({ type: [CampaignAdventureSchema], required: false, default: () => [] })
   adventures?: CampaignAdventure[];

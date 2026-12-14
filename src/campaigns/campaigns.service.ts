@@ -14,6 +14,7 @@ import {
   CampaignTravelClock,
   DAY_PHASES,
   HexEvent,
+  HexSubEvent,
   ROAD_TRAVEL_TYPES,
   SideAdventure,
   SideAdventureHexCell,
@@ -25,6 +26,7 @@ import {
   CampaignTravelClockDto,
   CreateCampaignDto,
   HexEventDto,
+  HexSubEventDto,
   SideAdventureDto,
   SideAdventureHexCellDto,
   UpdateCampaignDto,
@@ -45,9 +47,9 @@ export class CampaignsService {
     return clean;
   }
 
-  private normalizeEvents(events?: HexEventDto[]): HexEvent[] {
-    if (!Array.isArray(events)) return [];
-    return events
+  private normalizeSubEvents(subEvents?: HexSubEventDto[]): HexSubEvent[] {
+    if (!Array.isArray(subEvents)) return [];
+    return subEvents
       .filter((e) => e && typeof e.title === 'string' && e.title.trim().length > 0)
       .map((e) => ({
         id: e.id && String(e.id).trim() ? String(e.id).trim() : randomUUID(),
@@ -74,6 +76,39 @@ export class CampaignsService {
                 notes: typeof it.notes === 'string' ? it.notes.trim() : '',
               }))
           : [],
+      }));
+  }
+
+  private normalizeEvents(events?: HexEventDto[]): HexEvent[] {
+    if (!Array.isArray(events)) return [];
+    return events
+      .filter((e) => e && typeof e.title === 'string' && e.title.trim().length > 0)
+      .map((e) => ({
+        id: e.id && String(e.id).trim() ? String(e.id).trim() : randomUUID(),
+        type: e.type || 'event',
+        title: e.title.trim(),
+        descriptionHtml: typeof e.descriptionHtml === 'string' ? e.descriptionHtml : '',
+        completed: Boolean(e.completed),
+        creatures: Array.isArray(e.creatures)
+          ? e.creatures
+              .filter((c) => c && typeof c.creatureId === 'string' && c.creatureId.trim().length > 0)
+              .map((c) => ({
+                creatureId: String(c.creatureId).trim(),
+                quantity: Math.max(1, Math.trunc(Number(c.quantity) || 1)),
+                notes: typeof c.notes === 'string' ? c.notes.trim() : '',
+              }))
+          : [],
+        treasureItems: Array.isArray(e.treasureItems)
+          ? e.treasureItems
+              .filter((it) => it && typeof it.itemId === 'string' && it.itemId.trim().length > 0)
+              .map((it) => ({
+                itemId: String(it.itemId).trim(),
+                itemSlug: typeof it.itemSlug === 'string' ? it.itemSlug.trim() : '',
+                quantity: Math.max(1, Math.trunc(Number(it.quantity) || 1)),
+                notes: typeof it.notes === 'string' ? it.notes.trim() : '',
+              }))
+          : [],
+        subEvents: this.normalizeSubEvents(e.subEvents),
       }));
   }
 
@@ -169,17 +204,27 @@ export class CampaignsService {
   private normalizeTravelClock(raw?: CampaignTravelClockDto | null): CampaignTravelClock {
     const day = Math.max(1, Math.trunc(Number(raw?.day ?? 1) || 1));
     const rawPhase: CampaignTravelClock['phase'] =
-      raw?.phase && (DAY_PHASES as readonly string[]).includes(raw.phase)
+      raw?.phase === 'morning' || raw?.phase === 'afternoon' || raw?.phase === 'night'
         ? raw.phase
-        : 'morning';
+        : raw?.phase === 'dusk'
+          ? 'night'
+          : 'morning';
+    const hasExplicitPhase =
+      raw?.phase !== undefined &&
+      raw?.phase !== null &&
+      (DAY_PHASES as readonly string[]).includes(raw.phase);
     const hasExplicitHour =
       raw?.hourOfDay !== undefined &&
       raw?.hourOfDay !== null &&
       Number.isFinite(Number(raw.hourOfDay));
-    const hourOfDay = hasExplicitHour
-      ? Math.round((((Number(raw.hourOfDay) % 24) + 24) % 24) * 100) / 100
-      : this.getPhaseStartHour(rawPhase);
-    const phase = this.resolvePhaseFromHour(hourOfDay);
+    const phase: CampaignTravelClock['phase'] = hasExplicitPhase
+      ? rawPhase
+      : hasExplicitHour
+        ? this.resolvePhaseFromHour(Number(raw.hourOfDay)) === 'dusk'
+          ? 'night'
+          : this.resolvePhaseFromHour(Number(raw.hourOfDay))
+        : 'morning';
+    const hourOfDay = this.getPhaseStartHour(phase);
 
     const transport =
       raw?.transport && (TRANSPORT_MODES as readonly string[]).includes(raw.transport)
@@ -252,6 +297,17 @@ export class CampaignsService {
     };
   }
 
+  private normalizePlayerCharacterIds(ids?: string[]): string[] {
+    if (!Array.isArray(ids)) return [];
+    return Array.from(
+      new Set(
+        ids
+          .map((id) => String(id || '').trim())
+          .filter(Boolean),
+      ),
+    );
+  }
+
   private normalizeAdventures(adventures?: CampaignAdventureDto[]): CampaignAdventure[] {
     if (!Array.isArray(adventures)) return [];
     return adventures
@@ -260,8 +316,37 @@ export class CampaignsService {
         id: adv.id && String(adv.id).trim() ? String(adv.id).trim() : randomUUID(),
         title: adv.title.trim(),
         descriptionHtml: typeof adv.descriptionHtml === 'string' ? adv.descriptionHtml : '',
+        imageUrl: typeof adv.imageUrl === 'string' ? adv.imageUrl.trim() : '',
         hexes: this.normalizeAdventureHexes(adv.hexes),
       }));
+  }
+
+  async findPublicSummaries(): Promise<
+    Array<{
+      _id: any;
+      title: string;
+      descriptionHtml: string;
+      imageUrl: string;
+      status: string;
+      updatedAt?: Date;
+    }>
+  > {
+    const docs = await this.campaignModel
+      .find(
+        { status: { $ne: 'draft' } },
+        { title: 1, descriptionHtml: 1, imageUrl: 1, status: 1, updatedAt: 1 },
+      )
+      .sort({ updatedAt: -1 })
+      .lean()
+      .exec();
+    return docs.map((d: any) => ({
+      _id: d._id,
+      title: d.title,
+      descriptionHtml: d.descriptionHtml || '',
+      imageUrl: d.imageUrl || '',
+      status: d.status || 'active',
+      updatedAt: d.updatedAt,
+    }));
   }
 
   async findAllForUser(userId?: string): Promise<any[]> {
@@ -294,7 +379,9 @@ export class CampaignsService {
       ownerUserId,
       title: dto.title.trim(),
       descriptionHtml: typeof dto.descriptionHtml === 'string' ? dto.descriptionHtml : '',
+      imageUrl: typeof dto.imageUrl === 'string' ? dto.imageUrl.trim() : '',
       status: dto.status ?? 'active',
+      playerCharacterIds: this.normalizePlayerCharacterIds(dto.playerCharacterIds),
       adventures: this.normalizeAdventures(dto.adventures),
       travelClock: this.normalizeTravelClock(dto.travelClock),
     });
@@ -315,8 +402,14 @@ export class CampaignsService {
     if (dto.descriptionHtml !== undefined) {
       setFields.descriptionHtml = dto.descriptionHtml;
     }
+    if (dto.imageUrl !== undefined) {
+      setFields.imageUrl = typeof dto.imageUrl === 'string' ? dto.imageUrl.trim() : '';
+    }
     if (dto.status !== undefined) {
       setFields.status = dto.status;
+    }
+    if (dto.playerCharacterIds !== undefined) {
+      setFields.playerCharacterIds = this.normalizePlayerCharacterIds(dto.playerCharacterIds);
     }
     if (dto.adventures !== undefined) {
       setFields.adventures = this.normalizeAdventures(dto.adventures);
@@ -336,6 +429,30 @@ export class CampaignsService {
 
     if (!updated) {
       throw new NotFoundException('Campaign not found');
+    }
+    return updated;
+  }
+
+  async updateAdventureImageForUser(
+    campaignId: string,
+    adventureId: string,
+    imageUrl: string,
+    userId?: string,
+  ): Promise<any> {
+    const ownerUserId = this.requireOwnerId(userId);
+    if (!Types.ObjectId.isValid(campaignId)) {
+      throw new NotFoundException('Campaign not found');
+    }
+    const updated = await this.campaignModel
+      .findOneAndUpdate(
+        { _id: campaignId, ownerUserId, 'adventures.id': adventureId },
+        { $set: { 'adventures.$.imageUrl': imageUrl } },
+        { new: true },
+      )
+      .lean()
+      .exec();
+    if (!updated) {
+      throw new NotFoundException('Campaign or adventure not found');
     }
     return updated;
   }

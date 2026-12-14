@@ -18,7 +18,9 @@ import {
   DAY_PHASES,
   DayPhase,
   HEX_EVENT_TYPES,
+  HEX_SUB_EVENT_TYPES,
   HexEventType,
+  HexSubEventType,
   ROAD_TRAVEL_TYPES,
   RoadTravelType,
   TRANSPORT_MODES,
@@ -182,14 +184,14 @@ export class TreasureItemRefDto {
   notes?: string;
 }
 
-export class HexEventDto {
+export class HexSubEventDto {
   @IsOptional()
   @IsString()
   id?: string;
 
   @IsString()
-  @IsIn(HEX_EVENT_TYPES)
-  type: HexEventType;
+  @IsIn(HEX_SUB_EVENT_TYPES)
+  type: HexSubEventType;
 
   @IsString()
   @IsNotEmpty()
@@ -214,6 +216,47 @@ export class HexEventDto {
   @ValidateNested({ each: true })
   @Type(() => TreasureItemRefDto)
   treasureItems?: TreasureItemRefDto[];
+}
+
+export class HexEventDto {
+  @IsOptional()
+  @IsString()
+  id?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsIn(HEX_EVENT_TYPES)
+  type?: HexEventType;
+
+  @IsString()
+  @IsNotEmpty()
+  title: string;
+
+  @IsOptional()
+  @IsString()
+  descriptionHtml?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  completed?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => EncounterCreatureRefDto)
+  creatures?: EncounterCreatureRefDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => TreasureItemRefDto)
+  treasureItems?: TreasureItemRefDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => HexSubEventDto)
+  subEvents?: HexSubEventDto[];
 }
 
 export class SideAdventureHexCellDto {
@@ -304,6 +347,10 @@ export class CampaignAdventureDto {
   descriptionHtml?: string;
 
   @IsOptional()
+  @IsString()
+  imageUrl?: string;
+
+  @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => AdventureHexCellDto)
@@ -320,8 +367,17 @@ export class CreateCampaignDto {
   descriptionHtml?: string;
 
   @IsOptional()
+  @IsString()
+  imageUrl?: string;
+
+  @IsOptional()
   @IsIn(CAMPAIGN_STATUSES)
   status?: CampaignStatus;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  playerCharacterIds?: string[];
 
   @IsOptional()
   @IsArray()
