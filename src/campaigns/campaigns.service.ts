@@ -87,7 +87,13 @@ export class CampaignsService {
         id: e.id && String(e.id).trim() ? String(e.id).trim() : randomUUID(),
         type: e.type || 'event',
         title: e.title.trim(),
+        summary: typeof e.summary === 'string' ? e.summary.trim() : '',
         descriptionHtml: typeof e.descriptionHtml === 'string' ? e.descriptionHtml : '',
+        triggers: typeof e.triggers === 'string' ? e.triggers.trim() : '',
+        outcomesHtml: typeof e.outcomesHtml === 'string' ? e.outcomesHtml : '',
+        difficulty: typeof e.difficulty === 'string' ? e.difficulty.trim() : '',
+        encounterType: typeof e.encounterType === 'string' ? e.encounterType.trim() : '',
+        dmNotes: typeof e.dmNotes === 'string' ? e.dmNotes.trim() : '',
         completed: Boolean(e.completed),
         creatures: Array.isArray(e.creatures)
           ? e.creatures
@@ -130,6 +136,9 @@ export class CampaignsService {
         col,
         row,
         label: typeof hex.label === 'string' ? hex.label.trim() : '',
+        descriptionHtml:
+          typeof hex.descriptionHtml === 'string' ? hex.descriptionHtml : '',
+        imageUrl: typeof hex.imageUrl === 'string' ? hex.imageUrl.trim() : '',
         events: this.normalizeEvents(hex.events),
       });
     }
@@ -166,6 +175,9 @@ export class CampaignsService {
         col,
         row,
         label: typeof hex.label === 'string' ? hex.label.trim() : '',
+        descriptionHtml:
+          typeof hex.descriptionHtml === 'string' ? hex.descriptionHtml : '',
+        imageUrl: typeof hex.imageUrl === 'string' ? hex.imageUrl.trim() : '',
         events: this.normalizeEvents(hex.events),
         sideAdventures: this.normalizeSideAdventures(hex.sideAdventures),
       });
@@ -453,6 +465,34 @@ export class CampaignsService {
       .exec();
     if (!updated) {
       throw new NotFoundException('Campaign or adventure not found');
+    }
+    return updated;
+  }
+
+  async updateHexImageForUser(
+    campaignId: string,
+    adventureId: string,
+    hexId: string,
+    imageUrl: string,
+    userId?: string,
+  ): Promise<any> {
+    const ownerUserId = this.requireOwnerId(userId);
+    if (!Types.ObjectId.isValid(campaignId)) {
+      throw new NotFoundException('Campaign not found');
+    }
+    const updated = await this.campaignModel
+      .findOneAndUpdate(
+        { _id: campaignId, ownerUserId },
+        { $set: { 'adventures.$[adv].hexes.$[hex].imageUrl': imageUrl } },
+        {
+          new: true,
+          arrayFilters: [{ 'adv.id': adventureId }, { 'hex.id': hexId }],
+        },
+      )
+      .lean()
+      .exec();
+    if (!updated) {
+      throw new NotFoundException('Campaign, adventure, or hex not found');
     }
     return updated;
   }

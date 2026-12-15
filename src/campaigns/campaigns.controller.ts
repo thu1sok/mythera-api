@@ -77,6 +77,28 @@ export class CampaignsController {
     );
   }
 
+  @Post(':id/adventures/:adventureId/hexes/:hexId/image')
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadHexImage(
+    @Param('id') id: string,
+    @Param('adventureId') adventureId: string,
+    @Param('hexId') hexId: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Req() req: any,
+  ) {
+    if (!file) {
+      throw new BadRequestException('Image file is required');
+    }
+    const imageUrl = await this.cloudinaryService.uploadImage(file);
+    return this.campaignsService.updateHexImageForUser(
+      id,
+      adventureId,
+      hexId,
+      imageUrl,
+      req.user?.userId,
+    );
+  }
+
   @Patch(':id')
   update(
     @Param('id') id: string,

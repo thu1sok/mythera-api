@@ -199,7 +199,25 @@ export class HexEvent {
   title: string;
 
   @Prop({ required: false, default: '' })
+  summary?: string;
+
+  @Prop({ required: false, default: '' })
   descriptionHtml?: string;
+
+  @Prop({ required: false, default: '' })
+  triggers?: string;
+
+  @Prop({ required: false, default: '' })
+  outcomesHtml?: string;
+
+  @Prop({ required: false, default: '' })
+  difficulty?: string;
+
+  @Prop({ required: false, default: '' })
+  encounterType?: string;
+
+  @Prop({ required: false, default: '' })
+  dmNotes?: string;
 
   @Prop({ required: false, default: false })
   completed?: boolean;
@@ -229,6 +247,12 @@ export class SideAdventureHexCell {
 
   @Prop({ required: false, default: '' })
   label?: string;
+
+  @Prop({ required: false, default: '' })
+  descriptionHtml?: string;
+
+  @Prop({ required: false, default: '' })
+  imageUrl?: string;
 
   @Prop({ type: [HexEventSchema], required: false, default: () => [] })
   events?: HexEvent[];
@@ -267,6 +291,12 @@ export class AdventureHexCell {
 
   @Prop({ required: false, default: '' })
   label?: string;
+
+  @Prop({ required: false, default: '' })
+  descriptionHtml?: string;
+
+  @Prop({ required: false, default: '' })
+  imageUrl?: string;
 
   @Prop({ type: [HexEventSchema], required: false, default: () => [] })
   events?: HexEvent[];

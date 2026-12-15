@@ -234,7 +234,31 @@ export class HexEventDto {
 
   @IsOptional()
   @IsString()
+  summary?: string;
+
+  @IsOptional()
+  @IsString()
   descriptionHtml?: string;
+
+  @IsOptional()
+  @IsString()
+  triggers?: string;
+
+  @IsOptional()
+  @IsString()
+  outcomesHtml?: string;
+
+  @IsOptional()
+  @IsString()
+  difficulty?: string;
+
+  @IsOptional()
+  @IsString()
+  encounterType?: string;
+
+  @IsOptional()
+  @IsString()
+  dmNotes?: string;
 
   @IsOptional()
   @IsBoolean()
@@ -275,6 +299,14 @@ export class SideAdventureHexCellDto {
   @IsOptional()
   @IsString()
   label?: string;
+
+  @IsOptional()
+  @IsString()
+  descriptionHtml?: string;
+
+  @IsOptional()
+  @IsString()
+  imageUrl?: string;
 
   @IsOptional()
   @IsArray()
@@ -319,6 +351,14 @@ export class AdventureHexCellDto {
   @IsOptional()
   @IsString()
   label?: string;
+
+  @IsOptional()
+  @IsString()
+  descriptionHtml?: string;
+
+  @IsOptional()
+  @IsString()
+  imageUrl?: string;
 
   @IsOptional()
   @IsArray()
