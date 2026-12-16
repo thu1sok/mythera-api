@@ -28,6 +28,20 @@ export const HEX_SUB_EVENT_TYPES = [
 
 export type HexSubEventType = (typeof HEX_SUB_EVENT_TYPES)[number];
 
+export const EVENT_BLOCK_TYPES = [
+  'encounter',
+  'treasure',
+  'challenge',
+  'npc',
+  'note',
+  'narration',
+] as const;
+
+export type EventBlockType = (typeof EVENT_BLOCK_TYPES)[number];
+
+export const CHALLENGE_CHECK_KINDS = ['skill', 'save', 'ability'] as const;
+export type ChallengeCheckKind = (typeof CHALLENGE_CHECK_KINDS)[number];
+
 export const CAMPAIGN_STATUSES = ['draft', 'active', 'completed'] as const;
 export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number];
 
@@ -188,6 +202,71 @@ export class HexSubEvent {
 export const HexSubEventSchema = SchemaFactory.createForClass(HexSubEvent);
 
 @Schema({ _id: false })
+export class TempNpcRef {
+  @Prop({ required: true })
+  id: string;
+
+  @Prop({ required: true })
+  name: string;
+
+  @Prop({ required: false, default: '' })
+  role?: string;
+
+  @Prop({ required: false, default: '' })
+  notes?: string;
+}
+
+export const TempNpcRefSchema = SchemaFactory.createForClass(TempNpcRef);
+
+@Schema({ _id: false })
+export class EventBlock {
+  @Prop({ required: true })
+  id: string;
+
+  @Prop({ required: true, enum: EVENT_BLOCK_TYPES, default: 'note' })
+  type: EventBlockType;
+
+  @Prop({ required: false, default: '' })
+  title?: string;
+
+  @Prop({ required: false, default: '' })
+  descriptionHtml?: string;
+
+  // Encounter block
+  @Prop({ type: [EncounterCreatureRefSchema], required: false, default: () => [] })
+  creatures?: EncounterCreatureRef[];
+
+  // Treasure block
+  @Prop({ required: false, default: 0 })
+  goldAmount?: number;
+
+  @Prop({ type: [TreasureItemRefSchema], required: false, default: () => [] })
+  treasureItems?: TreasureItemRef[];
+
+  // Challenge block
+  @Prop({ required: false, enum: CHALLENGE_CHECK_KINDS, default: 'skill' })
+  checkKind?: ChallengeCheckKind;
+
+  @Prop({ required: false, default: '' })
+  checkTarget?: string;
+
+  @Prop({ required: false, default: 12 })
+  dc?: number;
+
+  @Prop({ required: false, default: '' })
+  successText?: string;
+
+  @Prop({ required: false, default: '' })
+  failureText?: string;
+
+  // NPC block (temporary scene NPCs; permanent NPCs use creatures[])
+  @Prop({ type: [TempNpcRefSchema], required: false, default: () => [] })
+  tempNpcs?: TempNpcRef[];
+}
+
+export const EventBlockSchema = SchemaFactory.createForClass(EventBlock);
+
+@Schema({ _id: false })
 export class HexEvent {
   @Prop({ required: true })
   id: string;
@@ -230,6 +309,9 @@ export class HexEvent {
 
   @Prop({ type: [HexSubEventSchema], required: false, default: () => [] })
   subEvents?: HexSubEvent[];
+
+  @Prop({ type: [EventBlockSchema], required: false, default: () => [] })
+  blocks?: EventBlock[];
 }
 
 export const HexEventSchema = SchemaFactory.createForClass(HexEvent);

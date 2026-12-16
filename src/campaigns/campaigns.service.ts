@@ -13,6 +13,8 @@ import {
   CampaignDocument,
   CampaignTravelClock,
   DAY_PHASES,
+  EVENT_BLOCK_TYPES,
+  EventBlock,
   HexEvent,
   HexSubEvent,
   ROAD_TRAVEL_TYPES,
@@ -25,6 +27,7 @@ import {
   CampaignAdventureDto,
   CampaignTravelClockDto,
   CreateCampaignDto,
+  EventBlockDto,
   HexEventDto,
   HexSubEventDto,
   SideAdventureDto,
@@ -79,6 +82,54 @@ export class CampaignsService {
       }));
   }
 
+  private normalizeEventBlocks(blocks?: EventBlockDto[]): EventBlock[] {
+    if (!Array.isArray(blocks)) return [];
+    return blocks
+      .filter((b) => b && (EVENT_BLOCK_TYPES as readonly string[]).includes(b.type))
+      .map((b) => ({
+        id: b.id && String(b.id).trim() ? String(b.id).trim() : randomUUID(),
+        type: b.type,
+        title: typeof b.title === 'string' ? b.title.trim() : '',
+        descriptionHtml: typeof b.descriptionHtml === 'string' ? b.descriptionHtml : '',
+        creatures: Array.isArray(b.creatures)
+          ? b.creatures
+              .filter((c) => c && typeof c.creatureId === 'string' && c.creatureId.trim().length > 0)
+              .map((c) => ({
+                creatureId: String(c.creatureId).trim(),
+                quantity: Math.max(1, Math.trunc(Number(c.quantity) || 1)),
+                notes: typeof c.notes === 'string' ? c.notes.trim() : '',
+              }))
+          : [],
+        goldAmount: Math.max(0, Math.trunc(Number(b.goldAmount) || 0)),
+        treasureItems: Array.isArray(b.treasureItems)
+          ? b.treasureItems
+              .filter((it) => it && typeof it.itemId === 'string' && it.itemId.trim().length > 0)
+              .map((it) => ({
+                itemId: String(it.itemId).trim(),
+                itemSlug: typeof it.itemSlug === 'string' ? it.itemSlug.trim() : '',
+                quantity: Math.max(1, Math.trunc(Number(it.quantity) || 1)),
+                notes: typeof it.notes === 'string' ? it.notes.trim() : '',
+              }))
+          : [],
+        checkKind:
+          b.checkKind === 'save' || b.checkKind === 'ability' ? b.checkKind : 'skill',
+        checkTarget: typeof b.checkTarget === 'string' ? b.checkTarget.trim() : '',
+        dc: Math.max(1, Math.min(40, Math.trunc(Number(b.dc) || 12))),
+        successText: typeof b.successText === 'string' ? b.successText : '',
+        failureText: typeof b.failureText === 'string' ? b.failureText : '',
+        tempNpcs: Array.isArray(b.tempNpcs)
+          ? b.tempNpcs
+              .filter((n) => n && typeof n.name === 'string' && n.name.trim().length > 0)
+              .map((n) => ({
+                id: n.id && String(n.id).trim() ? String(n.id).trim() : randomUUID(),
+                name: n.name.trim(),
+                role: typeof n.role === 'string' ? n.role.trim() : '',
+                notes: typeof n.notes === 'string' ? n.notes.trim() : '',
+              }))
+          : [],
+      }));
+  }
+
   private normalizeEvents(events?: HexEventDto[]): HexEvent[] {
     if (!Array.isArray(events)) return [];
     return events
@@ -115,6 +166,7 @@ export class CampaignsService {
               }))
           : [],
         subEvents: this.normalizeSubEvents(e.subEvents),
+        blocks: this.normalizeEventBlocks(e.blocks),
       }));
   }
 

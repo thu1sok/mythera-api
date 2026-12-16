@@ -15,8 +15,12 @@ import { PartialType } from '@nestjs/mapped-types';
 import {
   CAMPAIGN_STATUSES,
   CampaignStatus,
+  CHALLENGE_CHECK_KINDS,
+  ChallengeCheckKind,
   DAY_PHASES,
   DayPhase,
+  EVENT_BLOCK_TYPES,
+  EventBlockType,
   HEX_EVENT_TYPES,
   HEX_SUB_EVENT_TYPES,
   HexEventType,
@@ -218,6 +222,90 @@ export class HexSubEventDto {
   treasureItems?: TreasureItemRefDto[];
 }
 
+export class TempNpcRefDto {
+  @IsOptional()
+  @IsString()
+  id?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  name: string;
+
+  @IsOptional()
+  @IsString()
+  role?: string;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
+export class EventBlockDto {
+  @IsOptional()
+  @IsString()
+  id?: string;
+
+  @IsString()
+  @IsIn(EVENT_BLOCK_TYPES)
+  type: EventBlockType;
+
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  descriptionHtml?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => EncounterCreatureRefDto)
+  creatures?: EncounterCreatureRefDto[];
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  @Min(0)
+  goldAmount?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => TreasureItemRefDto)
+  treasureItems?: TreasureItemRefDto[];
+
+  @IsOptional()
+  @IsString()
+  @IsIn(CHALLENGE_CHECK_KINDS)
+  checkKind?: ChallengeCheckKind;
+
+  @IsOptional()
+  @IsString()
+  checkTarget?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Type(() => Number)
+  @Min(1)
+  @Max(40)
+  dc?: number;
+
+  @IsOptional()
+  @IsString()
+  successText?: string;
+
+  @IsOptional()
+  @IsString()
+  failureText?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => TempNpcRefDto)
+  tempNpcs?: TempNpcRefDto[];
+}
+
 export class HexEventDto {
   @IsOptional()
   @IsString()
@@ -281,6 +369,12 @@ export class HexEventDto {
   @ValidateNested({ each: true })
   @Type(() => HexSubEventDto)
   subEvents?: HexSubEventDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => EventBlockDto)
+  blocks?: EventBlockDto[];
 }
 
 export class SideAdventureHexCellDto {
