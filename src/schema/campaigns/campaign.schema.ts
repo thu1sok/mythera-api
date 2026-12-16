@@ -232,6 +232,9 @@ export class EventBlock {
   @Prop({ required: false, default: '' })
   descriptionHtml?: string;
 
+  @Prop({ required: false, default: false })
+  completed?: boolean;
+
   // Encounter block
   @Prop({ type: [EncounterCreatureRefSchema], required: false, default: () => [] })
   creatures?: EncounterCreatureRef[];
@@ -354,8 +357,14 @@ export class SideAdventure {
   @Prop({ required: false, default: '' })
   descriptionHtml?: string;
 
+  @Prop({ required: false, default: false })
+  completed?: boolean;
+
   @Prop({ type: [SideAdventureHexCellSchema], required: false, default: () => [] })
   hexes?: SideAdventureHexCell[];
+
+  @Prop({ type: [EventBlockSchema], required: false, default: () => [] })
+  blocks?: EventBlock[];
 }
 
 export const SideAdventureSchema = SchemaFactory.createForClass(SideAdventure);

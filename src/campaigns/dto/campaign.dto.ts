@@ -258,6 +258,10 @@ export class EventBlockDto {
   descriptionHtml?: string;
 
   @IsOptional()
+  @IsBoolean()
+  completed?: boolean;
+
+  @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => EncounterCreatureRefDto)
@@ -423,10 +427,20 @@ export class SideAdventureDto {
   descriptionHtml?: string;
 
   @IsOptional()
+  @IsBoolean()
+  completed?: boolean;
+
+  @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => SideAdventureHexCellDto)
   hexes?: SideAdventureHexCellDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => EventBlockDto)
+  blocks?: EventBlockDto[];
 }
 
 export class AdventureHexCellDto {

@@ -91,6 +91,7 @@ export class CampaignsService {
         type: b.type,
         title: typeof b.title === 'string' ? b.title.trim() : '',
         descriptionHtml: typeof b.descriptionHtml === 'string' ? b.descriptionHtml : '',
+        completed: Boolean(b.completed),
         creatures: Array.isArray(b.creatures)
           ? b.creatures
               .filter((c) => c && typeof c.creatureId === 'string' && c.creatureId.trim().length > 0)
@@ -205,7 +206,9 @@ export class CampaignsService {
         id: sa.id && String(sa.id).trim() ? String(sa.id).trim() : randomUUID(),
         title: sa.title.trim(),
         descriptionHtml: typeof sa.descriptionHtml === 'string' ? sa.descriptionHtml : '',
+        completed: Boolean(sa.completed),
         hexes: this.normalizeSideHexes(sa.hexes),
+        blocks: this.normalizeEventBlocks(sa.blocks),
       }));
   }
 
