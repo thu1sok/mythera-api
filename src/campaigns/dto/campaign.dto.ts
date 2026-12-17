@@ -310,6 +310,22 @@ export class EventBlockDto {
   tempNpcs?: TempNpcRefDto[];
 }
 
+export class EventBlockGroupDto {
+  @IsOptional()
+  @IsString()
+  id?: string;
+
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => EventBlockDto)
+  blocks?: EventBlockDto[];
+}
+
 export class HexEventDto {
   @IsOptional()
   @IsString()
@@ -379,6 +395,12 @@ export class HexEventDto {
   @ValidateNested({ each: true })
   @Type(() => EventBlockDto)
   blocks?: EventBlockDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => EventBlockGroupDto)
+  blockGroups?: EventBlockGroupDto[];
 }
 
 export class SideAdventureHexCellDto {
@@ -441,6 +463,12 @@ export class SideAdventureDto {
   @ValidateNested({ each: true })
   @Type(() => EventBlockDto)
   blocks?: EventBlockDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => EventBlockGroupDto)
+  blockGroups?: EventBlockGroupDto[];
 }
 
 export class AdventureHexCellDto {

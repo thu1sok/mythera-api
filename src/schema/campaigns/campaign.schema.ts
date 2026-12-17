@@ -270,6 +270,21 @@ export class EventBlock {
 export const EventBlockSchema = SchemaFactory.createForClass(EventBlock);
 
 @Schema({ _id: false })
+export class EventBlockGroup {
+  @Prop({ required: true })
+  id: string;
+
+  @Prop({ required: true, default: 'Principal' })
+  title: string;
+
+  @Prop({ type: [EventBlockSchema], required: false, default: () => [] })
+  blocks?: EventBlock[];
+}
+
+export const EventBlockGroupSchema =
+  SchemaFactory.createForClass(EventBlockGroup);
+
+@Schema({ _id: false })
 export class HexEvent {
   @Prop({ required: true })
   id: string;
@@ -315,6 +330,9 @@ export class HexEvent {
 
   @Prop({ type: [EventBlockSchema], required: false, default: () => [] })
   blocks?: EventBlock[];
+
+  @Prop({ type: [EventBlockGroupSchema], required: false, default: () => [] })
+  blockGroups?: EventBlockGroup[];
 }
 
 export const HexEventSchema = SchemaFactory.createForClass(HexEvent);
@@ -365,6 +383,9 @@ export class SideAdventure {
 
   @Prop({ type: [EventBlockSchema], required: false, default: () => [] })
   blocks?: EventBlock[];
+
+  @Prop({ type: [EventBlockGroupSchema], required: false, default: () => [] })
+  blockGroups?: EventBlockGroup[];
 }
 
 export const SideAdventureSchema = SchemaFactory.createForClass(SideAdventure);

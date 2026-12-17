@@ -15,6 +15,7 @@ import {
   DAY_PHASES,
   EVENT_BLOCK_TYPES,
   EventBlock,
+  EventBlockGroup,
   HexEvent,
   HexSubEvent,
   ROAD_TRAVEL_TYPES,
@@ -28,6 +29,7 @@ import {
   CampaignTravelClockDto,
   CreateCampaignDto,
   EventBlockDto,
+  EventBlockGroupDto,
   HexEventDto,
   HexSubEventDto,
   SideAdventureDto,
@@ -131,6 +133,22 @@ export class CampaignsService {
       }));
   }
 
+  private normalizeEventBlockGroups(groups?: EventBlockGroupDto[]): EventBlockGroup[] {
+    if (!Array.isArray(groups)) return [];
+    return groups
+      .filter((g) => g && typeof g === 'object')
+      .map((g, idx) => ({
+        id: g.id && String(g.id).trim() ? String(g.id).trim() : randomUUID(),
+        title:
+          typeof g.title === 'string' && g.title.trim().length > 0
+            ? g.title.trim()
+            : idx === 0
+              ? 'Principal'
+              : `Subgrupo ${idx + 1}`,
+        blocks: this.normalizeEventBlocks(g.blocks),
+      }));
+  }
+
   private normalizeEvents(events?: HexEventDto[]): HexEvent[] {
     if (!Array.isArray(events)) return [];
     return events
@@ -168,6 +186,7 @@ export class CampaignsService {
           : [],
         subEvents: this.normalizeSubEvents(e.subEvents),
         blocks: this.normalizeEventBlocks(e.blocks),
+        blockGroups: this.normalizeEventBlockGroups(e.blockGroups),
       }));
   }
 
@@ -209,6 +228,7 @@ export class CampaignsService {
         completed: Boolean(sa.completed),
         hexes: this.normalizeSideHexes(sa.hexes),
         blocks: this.normalizeEventBlocks(sa.blocks),
+        blockGroups: this.normalizeEventBlockGroups(sa.blockGroups),
       }));
   }
 
