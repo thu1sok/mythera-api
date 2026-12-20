@@ -30,6 +30,7 @@ import { ConfigModule } from '@nestjs/config';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
+import { RealtimeModule } from './realtime/realtime.module';
 
 dotenv.config();
 
@@ -65,6 +66,7 @@ dotenv.config();
     CharacterSheetsModule,
     CampaignsModule,
     CompendiumCreaturesModule,
+    RealtimeModule,
   ],
   exports: [],
   controllers: [],

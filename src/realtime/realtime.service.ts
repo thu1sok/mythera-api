@@ -1,0 +1,50 @@
+import { Injectable } from '@nestjs/common';
+import { Server } from 'socket.io';
+import { campaignRoom, gameDayRoom } from './realtime.rooms';
+
+/** Quien quiera saber cuándo alguien entra o sale de la sala de una partida. */
+export interface PresenceListener {
+  onPresence(gameDayId: string, userId: string, connected: boolean): Promise<void>;
+}
+
+/**
+ * Lo único que el resto de la API ve del socket: emitir a una sala. Si el gateway aún no
+ * está montado (tests, arranque), emitir no hace nada: lo importante ya está en Mongo.
+ */
+@Injectable()
+export class RealtimeService {
+  private server: Server | null = null;
+  private presenceListener: PresenceListener | null = null;
+
+  attach(server: Server): void {
+    this.server = server;
+  }
+
+  setPresenceListener(listener: PresenceListener): void {
+    this.presenceListener = listener;
+  }
+
+  toGameDay(gameDayId: string, event: string, payload: unknown): void {
+    this.server?.to(gameDayRoom(gameDayId)).emit(event, payload);
+  }
+
+  toCampaign(campaignId: string, event: string, payload: unknown): void {
+    this.server?.to(campaignRoom(campaignId)).emit(event, payload);
+  }
+
+  /** Cuántas conexiones de este usuario siguen en la sala (un usuario puede tener dos pestañas). */
+  private async socketsOfUserInRoom(gameDayId: string, userId: string, exceptSocketId?: string): Promise<number> {
+    if (!this.server) return 0;
+    const sockets = await this.server.in(gameDayRoom(gameDayId)).fetchSockets();
+    return sockets.filter((s) => s.id !== exceptSocketId && (s.data as { user?: { userId?: string } })?.user?.userId === userId).length;
+  }
+
+  async presenceEntered(gameDayId: string, userId: string, _socketId: string): Promise<void> {
+    await this.presenceListener?.onPresence(gameDayId, userId, true);
+  }
+
+  async presenceLeft(gameDayId: string, userId: string, socketId: string): Promise<void> {
+    if ((await this.socketsOfUserInRoom(gameDayId, userId, socketId)) > 0) return;
+    await this.presenceListener?.onPresence(gameDayId, userId, false);
+  }
+}
