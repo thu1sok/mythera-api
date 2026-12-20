@@ -48,7 +48,7 @@ export const DEFAULT_HUMAN_TRAITS: Partial<HumanTrait>[] = [
     isDefault: true,
     icon: 'menu_book',
     description:
-      'Tienes Ventaja en las pruebas de Inteligencia (Arcana, Historia, Naturaleza y Religión).',
+    'Tienes Ventaja en las pruebas de Inteligencia (Historia, Naturaleza, Nobleza y Religión).',
     prerequisites: {},
     grants: {},
     choices: [],

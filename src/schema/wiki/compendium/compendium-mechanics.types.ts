@@ -199,7 +199,6 @@ export const COMPENDIUM_CATALOGS = {
   ],
   skills: [
     { key: 'acrobacias', name: 'Acrobacias', ability: 'DEX' },
-    { key: 'arcana', name: 'Arcana', ability: 'INT' },
     { key: 'atletismo', name: 'Atletismo', ability: 'STR' },
     { key: 'engano', name: 'Engaño', ability: 'CHA' },
     { key: 'historia', name: 'Historia', ability: 'INT' },
@@ -209,6 +208,7 @@ export const COMPENDIUM_CATALOGS = {
     { key: 'juego_de_manos', name: 'Juego de Manos', ability: 'DEX' },
     { key: 'medicina', name: 'Medicina', ability: 'WIS' },
     { key: 'naturaleza', name: 'Naturaleza', ability: 'INT' },
+    { key: 'nobleza', name: 'Nobleza', ability: 'INT' },
     { key: 'percepcion', name: 'Percepción', ability: 'WIS' },
     { key: 'perspicacia', name: 'Perspicacia', ability: 'WIS' },
     { key: 'persuasion', name: 'Persuasión', ability: 'CHA' },

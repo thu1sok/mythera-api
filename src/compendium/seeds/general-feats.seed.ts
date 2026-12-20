@@ -1310,7 +1310,7 @@ export const DEFAULT_GENERAL_FEATS: Partial<CompendiumFeat>[] = [
       {
         title: 'Conocimientos',
         description:
-          'Elige una de las siguientes habilidades: Arcanos, Historia, Investigación, Naturaleza o Religión. Si no tienes competencia en la habilidad elegida, la obtienes. Si ya tienes competencia, obtienes Pericia en ella.',
+        'Elige una de las siguientes habilidades: Historia, Investigación, Naturaleza, Nobleza o Religión. Si no tienes competencia en la habilidad elegida, la obtienes. Si ya tienes competencia, obtienes Pericia en ella.',
       },
       {
         title: 'Estudio Rápido',
@@ -1331,14 +1331,14 @@ export const DEFAULT_GENERAL_FEATS: Partial<CompendiumFeat>[] = [
       {
         id: 'mente_aguda_skill_or_expertise',
         label:
-          'Elige una habilidad (Arcana, Historia, Investigación, Naturaleza o Religión) para Competencia o Pericia',
+        'Elige una habilidad (Historia, Investigación, Naturaleza, Nobleza o Religión) para Competencia o Pericia',
         type: 'SKILL_PROFICIENCY_OR_EXPERTISE',
         count: 1,
         allowedOptions: [
-          'arcana',
           'historia',
           'investigacion',
           'naturaleza',
+          'nobleza',
           'religion',
         ],
       },
