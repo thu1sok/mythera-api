@@ -78,6 +78,22 @@ describe('Partida del día (API + socket, contra Mongo local mythera_e2e)', () =
     expect(log.map((e: any) => e.type)).toEqual(['game-day-opened', 'player-joined', 'player-joined']);
   });
 
+  it('chat: se guarda, llega a la sala, y al reconectar se vuelve a leer en orden', async () => {
+    const { gameDay } = (await api(live.base, ana, 'GET', `/campaigns/${campaignId}/game-days/open`)).body;
+    const id = gameDay._id;
+    const beaSock = sock(bea);
+    await next(beaSock, 'connect');
+    await beaSock.emitWithAck('game-day:enter', { gameDayId: id });
+    const got = next<any>(beaSock, 'chat:message');
+    expect((await api(live.base, ana, 'POST', `/game-days/${id}/chat`, { text: '  ¿Atacamos ya?  ' })).status).toBe(201);
+    expect(await got).toEqual(expect.objectContaining({ text: '¿Atacamos ya?', authorName: 'ana' }));
+    await api(live.base, dmToken, 'POST', `/game-days/${id}/chat`, { text: 'Tirad iniciativa' });
+    expect((await api(live.base, ana, 'POST', `/game-days/${id}/chat`, { text: '' })).status).toBe(400);
+    const st = (await api(live.base, bea, 'GET', `/game-days/${id}/state`)).body;
+    expect(st.chat.map((m: any) => m.text)).toEqual(['¿Atacamos ya?', 'Tirad iniciativa']);
+    beaSock.close();
+  });
+
   it('presencia: entrar en la sala marca conectado; al cortarse, desconectado; sigue en la lista', async () => {
     const { gameDay } = (await api(live.base, ana, 'GET', `/campaigns/${campaignId}/game-days/open`)).body;
     const id = gameDay._id;
@@ -102,6 +118,7 @@ describe('Partida del día (API + socket, contra Mongo local mythera_e2e)', () =
     const closed = await api(live.base, dmToken, 'POST', `/game-days/${id}/close`);
     expect(closed.body.status).toBe('closed');
     expect((await api(live.base, dmToken, 'POST', `/game-days/${id}/players`, { name: 'Tarde' })).status).toBe(409);
+    expect((await api(live.base, ana, 'POST', `/game-days/${id}/chat`, { text: 'hola?' })).status).toBe(409);
     expect((await api(live.base, ana, 'GET', `/campaigns/${campaignId}/game-days/open`)).body.gameDay).toBeNull();
     const list = (await api(live.base, ana, 'GET', `/campaigns/${campaignId}/game-days`)).body;
     expect(list).toHaveLength(1);

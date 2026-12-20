@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
 import { AuthenticatedUser } from '../auth/active-user';
-import { AddManualPlayerDto, JoinGameDayDto, OpenGameDayDto } from './dto';
+import { AddManualPlayerDto, ChatMessageDto, JoinGameDayDto, OpenGameDayDto } from './dto';
 import { GameDaysService } from './game-days.service';
 import { EncountersService } from './encounters.service';
 
@@ -55,5 +55,17 @@ export class GameDaysController {
   @Get('game-days/:id/log')
   log(@Param('id') id: string, @Query('encounterId') encounterId?: string) {
     return this.gameDays.logPage(id, encounterId);
+  }
+
+  /** Los últimos mensajes; `before` (ISO) para pedir los anteriores. */
+  @Get('game-days/:id/chat')
+  chat(@Param('id') id: string, @Query('before') before?: string) {
+    const d = before ? new Date(before) : undefined;
+    return this.gameDays.chatPage(id, d && !isNaN(d.getTime()) ? d : undefined);
+  }
+
+  @Post('game-days/:id/chat')
+  say(@Param('id') id: string, @Body() dto: ChatMessageDto, @Req() req: Req) {
+    return this.gameDays.say(id, req.user, dto.text);
   }
 }
