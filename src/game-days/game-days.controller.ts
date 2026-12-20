@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
 import { AuthenticatedUser } from '../auth/active-user';
-import { AddManualPlayerDto, ChatMessageDto, JoinGameDayDto, OpenGameDayDto } from './dto';
+import { AddManualPlayerDto, ChatMessageDto, JoinGameDayDto, NoteDto, OpenGameDayDto } from './dto';
 import { GameDaysService } from './game-days.service';
 import { EncountersService } from './encounters.service';
 
@@ -67,5 +67,11 @@ export class GameDaysController {
   @Post('game-days/:id/chat')
   say(@Param('id') id: string, @Body() dto: ChatMessageDto, @Req() req: Req) {
     return this.gameDays.say(id, req.user, dto.text);
+  }
+
+  /** Nota del máster en el registro: «huyen hacia el puerto». */
+  @Post('game-days/:id/notes')
+  note(@Param('id') id: string, @Body() dto: NoteDto, @Req() req: Req) {
+    return this.gameDays.note(id, req.user, dto.text);
   }
 }

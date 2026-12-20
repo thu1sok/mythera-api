@@ -262,6 +262,16 @@ export class GameDaysService implements OnModuleInit {
     this.realtime.toGameDay(gameDayId, 'game-day:state', { gameDay: gd, encounter });
   }
 
+  /** Marca el encuentro activo solo si no hay otro: uno a la vez. */
+  async claimActiveEncounter(gameDayId: string, encounterId: string): Promise<boolean> {
+    const r = await this.gameDays.updateOne({ _id: gameDayId, status: 'open', activeEncounterId: null }, { $set: { activeEncounterId: encounterId } }).exec();
+    return r.modifiedCount === 1;
+  }
+
+  async releaseActiveEncounter(gameDayId: string, encounterId: string): Promise<void> {
+    await this.gameDays.updateOne({ _id: gameDayId, activeEncounterId: encounterId }, { $set: { activeEncounterId: null } }).exec();
+  }
+
   encounterModel(): Model<Encounter> {
     return this.encounters;
   }

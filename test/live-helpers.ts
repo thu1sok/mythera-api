@@ -23,16 +23,20 @@ export interface Live {
 }
 
 export async function startApp(): Promise<Live> {
+  return startAppOn(0);
+}
+
+export async function startAppOn(port: number): Promise<Live> {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const { AppModule } = require('../src/app.module');
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
   const app = moduleRef.createNestApplication();
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
-  await app.listen(0);
+  await app.listen(port);
   const url = await app.getUrl();
   const base = url.replace('[::1]', 'localhost');
   const db = app.get<Connection>(getConnectionToken());
-  return { app, base, db, close: async () => { await app.close(); } };
+  return { app, base, db, close: async () => { await app.close().catch(() => undefined); } };
 }
 
 export async function seedUser(db: Connection, username: string): Promise<string> {

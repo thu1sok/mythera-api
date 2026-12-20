@@ -66,7 +66,9 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     const ids = [...(client.data.gameDayIds ?? [])];
     if (!user) return;
     for (const gameDayId of ids) {
-      await this.realtime.presenceLeft(gameDayId, user.userId, client.id);
+      // Al apagarse el servidor la base puede estar cerrándose: no pasa nada, al arrancar se
+      // marca a todos desconectados.
+      await this.realtime.presenceLeft(gameDayId, user.userId, client.id).catch((e: Error) => this.logger.warn(`presencia: ${e.message}`));
     }
   }
 

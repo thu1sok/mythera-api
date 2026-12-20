@@ -9,6 +9,8 @@ import { GameChatMessage, GameChatMessageSchema, GameLogEntry, GameLogEntrySchem
 import { GameDaysController } from './game-days.controller';
 import { GameDaysService } from './game-days.service';
 import { EncountersService } from './encounters.service';
+import { EncountersController } from './encounters.controller';
+import { CompendiumCreaturesModule } from '../compendium-creatures/compendium-creatures.module';
 
 @Module({
   imports: [
@@ -21,8 +23,9 @@ import { EncountersService } from './encounters.service';
       { name: Character.name, schema: CharacterSchema },
       { name: CharacterSheet.name, schema: CharacterSheetSchema },
     ]),
+    CompendiumCreaturesModule,
   ],
-  controllers: [GameDaysController],
+  controllers: [GameDaysController, EncountersController],
   providers: [GameDaysService, EncountersService],
   exports: [GameDaysService],
 })
