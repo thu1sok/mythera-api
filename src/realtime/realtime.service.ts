@@ -39,6 +39,11 @@ export class RealtimeService {
     return sockets.filter((s) => s.id !== exceptSocketId && (s.data as { user?: { userId?: string } })?.user?.userId === userId).length;
   }
 
+  /** Si el usuario tiene ahora alguna conexión en la sala de la partida. */
+  async isUserInGameDay(gameDayId: string, userId: string): Promise<boolean> {
+    return (await this.socketsOfUserInRoom(gameDayId, userId)) > 0;
+  }
+
   async presenceEntered(gameDayId: string, userId: string, _socketId: string): Promise<void> {
     await this.presenceListener?.onPresence(gameDayId, userId, true);
   }

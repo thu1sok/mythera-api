@@ -1,0 +1,59 @@
+import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
+import { AuthenticatedUser } from '../auth/active-user';
+import { AddManualPlayerDto, JoinGameDayDto, OpenGameDayDto } from './dto';
+import { GameDaysService } from './game-days.service';
+import { EncountersService } from './encounters.service';
+
+type Req = { user: AuthenticatedUser };
+
+/**
+ * Permisos de esta tanda: cualquiera con sesión ve y se une a cualquier partida (temporal,
+ * anotado en PENDIENTE). Lo único que se comprueba es que el máster sea el dueño de la campaña.
+ */
+@Controller()
+export class GameDaysController {
+  constructor(
+    private readonly gameDays: GameDaysService,
+    private readonly encounters: EncountersService,
+  ) {}
+
+  @Get('campaigns/:campaignId/game-days')
+  list(@Param('campaignId') campaignId: string) {
+    return this.gameDays.listForCampaign(campaignId);
+  }
+
+  @Get('campaigns/:campaignId/game-days/open')
+  async current(@Param('campaignId') campaignId: string) {
+    return { gameDay: await this.gameDays.openForCampaign(campaignId) };
+  }
+
+  @Post('campaigns/:campaignId/game-days')
+  open(@Param('campaignId') campaignId: string, @Body() dto: OpenGameDayDto, @Req() req: Req) {
+    return this.gameDays.open(campaignId, req.user, dto.title, dto.date);
+  }
+
+  @Get('game-days/:id/state')
+  state(@Param('id') id: string) {
+    return this.gameDays.state(id);
+  }
+
+  @Post('game-days/:id/join')
+  join(@Param('id') id: string, @Body() dto: JoinGameDayDto, @Req() req: Req) {
+    return this.gameDays.join(id, req.user, dto.characterId);
+  }
+
+  @Post('game-days/:id/players')
+  addManual(@Param('id') id: string, @Body() dto: AddManualPlayerDto, @Req() req: Req) {
+    return this.gameDays.addManualPlayer(id, req.user, dto.name);
+  }
+
+  @Post('game-days/:id/close')
+  close(@Param('id') id: string, @Req() req: Req) {
+    return this.gameDays.close(id, req.user, (encounterId) => this.encounters.endBecauseGameDayCloses(encounterId, req.user));
+  }
+
+  @Get('game-days/:id/log')
+  log(@Param('id') id: string, @Query('encounterId') encounterId?: string) {
+    return this.gameDays.logPage(id, encounterId);
+  }
+}

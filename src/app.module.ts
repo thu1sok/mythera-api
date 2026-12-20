@@ -31,6 +31,7 @@ import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { RealtimeModule } from './realtime/realtime.module';
+import { GameDaysModule } from './game-days/game-days.module';
 
 dotenv.config();
 
@@ -67,6 +68,7 @@ dotenv.config();
     CampaignsModule,
     CompendiumCreaturesModule,
     RealtimeModule,
+    GameDaysModule,
   ],
   exports: [],
   controllers: [],

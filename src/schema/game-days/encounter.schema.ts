@@ -1,0 +1,120 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { HydratedDocument } from 'mongoose';
+
+export const PARTICIPANT_KINDS = ['character', 'creature', 'manual'] as const;
+/**
+ * `character`: un personaje con ficha; su vida es la de la ficha y aquí no se toca.
+ * `creature`: del bestiario; vive en el encuentro.
+ * `manual`: un nombre y una iniciativa (papel, alguien sin conectar); vive en el encuentro, si la tiene.
+ */
+export type ParticipantKind = (typeof PARTICIPANT_KINDS)[number];
+
+export const INITIATIVE_METHODS = ['rolled', 'typed', 'auto'] as const;
+/** `rolled`: tirada en la app. `typed`: escrita a mano. `auto`: la tira el servidor (criaturas). */
+export type InitiativeMethod = (typeof INITIATIVE_METHODS)[number];
+
+export const ENCOUNTER_STATUSES = ['active', 'ended'] as const;
+export type EncounterStatus = (typeof ENCOUNTER_STATUSES)[number];
+
+@Schema({ _id: false })
+export class Participant {
+  @Prop({ required: true })
+  id!: string;
+
+  @Prop({ required: true, enum: PARTICIPANT_KINDS })
+  kind!: ParticipantKind;
+
+  @Prop({ required: true, trim: true })
+  name!: string;
+
+  @Prop({ type: Number, default: null })
+  initiative!: number | null;
+
+  @Prop({ type: String, enum: [...INITIATIVE_METHODS, null], default: null })
+  initiativeMethod!: InitiativeMethod | null;
+
+  /** Para los empates. En personajes lo manda el cliente al dar la iniciativa (sale de su ficha). */
+  @Prop({ default: 0 })
+  dexMod!: number;
+
+  /** El jugador de la partida del que sale (personajes y manuales de la mesa). */
+  @Prop()
+  gamePlayerId?: string;
+
+  @Prop()
+  userId?: string;
+
+  @Prop()
+  characterId?: string;
+
+  @Prop()
+  sheetId?: string;
+
+  @Prop()
+  creatureId?: string;
+
+  @Prop()
+  imageUrl?: string;
+
+  // Solo criaturas y manuales: los personajes leen esto de su ficha.
+  @Prop({ type: Number, default: null })
+  armorClass!: number | null;
+
+  @Prop({ type: Number, default: null })
+  hpCurrent!: number | null;
+
+  @Prop({ type: Number, default: null })
+  hpMax!: number | null;
+
+  @Prop({ type: [String], default: [] })
+  conditions!: string[];
+
+  @Prop({ required: true })
+  addedAt!: Date;
+}
+export const ParticipantSchema = SchemaFactory.createForClass(Participant);
+
+/** Un combate dentro de una partida del día. */
+@Schema({ collection: 'encounters', timestamps: true, optimisticConcurrency: true })
+export class Encounter {
+  @Prop({ required: true, index: true })
+  gameDayId!: string;
+
+  @Prop({ required: true, index: true })
+  campaignId!: string;
+
+  @Prop({ default: '', trim: true })
+  title!: string;
+
+  @Prop({ required: true, enum: ENCOUNTER_STATUSES, default: 'active' })
+  status!: EncounterStatus;
+
+  @Prop({ type: [ParticipantSchema], default: [] })
+  participants!: Participant[];
+
+  /**
+   * El orden de turnos, con ids. Se mantiene al insertar (iniciativa, luego Destreza) y el
+   * máster puede reescribirlo arrastrando: lo que hay aquí manda.
+   */
+  @Prop({ type: [String], default: [] })
+  order!: string[];
+
+  /** 0 mientras se recogen iniciativas; 1 en adelante, en combate. */
+  @Prop({ default: 0 })
+  round!: number;
+
+  /** A quién le toca, por id (no por índice: quitar a alguien no descoloca el turno). */
+  @Prop({ type: String, default: null })
+  currentId!: string | null;
+
+  @Prop({ default: '', trim: true })
+  summary!: string;
+
+  @Prop({ required: true })
+  startedAt!: Date;
+
+  @Prop()
+  endedAt?: Date;
+}
+export type EncounterDocument = HydratedDocument<Encounter>;
+export const EncounterSchema = SchemaFactory.createForClass(Encounter);
