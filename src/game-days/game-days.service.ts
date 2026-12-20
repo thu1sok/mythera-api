@@ -10,6 +10,7 @@ import { GameDay, GameDayDocument, GamePlayer } from '../schema/game-days/game-d
 import { Encounter, EncounterDocument } from '../schema/game-days/encounter.schema';
 import { GameChatMessage, GameLogEntry, GameLogType } from '../schema/game-days/game-log.schema';
 import { RealtimeService } from '../realtime/realtime.service';
+import { SheetChangesService } from '../realtime/sheet-changes.service';
 
 export const displayName = (u: AuthenticatedUser) => u.displayName || u.username;
 
@@ -39,6 +40,7 @@ export class GameDaysService implements OnModuleInit {
     @InjectModel(Character.name) private readonly characters: Model<Character>,
     @InjectModel(CharacterSheet.name) private readonly sheets: Model<CharacterSheet>,
     private readonly realtime: RealtimeService,
+    private readonly sheetChanges: SheetChangesService,
   ) {}
 
   /**
@@ -48,6 +50,11 @@ export class GameDaysService implements OnModuleInit {
   async onModuleInit(): Promise<void> {
     await this.gameDays.updateMany({ status: 'open', 'players.connected': true }, { $set: { 'players.$[p].connected': false } }, { arrayFilters: [{ 'p.connected': true }] }).exec();
     this.realtime.setPresenceListener({ onPresence: (g, u, c) => this.setPresence(g, u, c) });
+    // La vida de los personajes en vivo: cuando un jugador guarda su ficha, avisa a su mesa.
+    this.sheetChanges.subscribe(async (sheetId) => {
+      const open = await this.gameDays.find({ status: 'open', 'players.sheetId': sheetId }, { _id: 1 }).lean().exec();
+      for (const gd of open) this.realtime.toGameDay(String(gd._id), 'sheet:changed', { sheetId });
+    });
   }
 
   // --- lectura ---------------------------------------------------------------------

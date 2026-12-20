@@ -156,6 +156,18 @@ describe('Encuentro en vivo (API + socket, contra Mongo local mythera_e2e)', () 
     expect((await seen).encounter.round).toBeGreaterThanOrEqual(before.round);
   });
 
+  it('la vida del personaje en vivo: cuando su jugador guarda la ficha, la mesa recibe el aviso (solo el id)', async () => {
+    const st = await get();
+    const grog = st.gameDay.players.find((p: any) => p.name === 'Grog');
+    const s = connect(live.base, dm);
+    sockets.push(s);
+    await next(s, 'connect');
+    await s.emitWithAck('game-day:enter', { gameDayId });
+    const got = next<any>(s, 'sheet:changed');
+    expect((await api(live.base, bea, 'PATCH', `/character-sheets/${grog.sheetId}`, { state: { hpCurrent: 3, conditions: [] } })).status).toBe(200);
+    expect(await got).toEqual({ sheetId: grog.sheetId });
+  });
+
   it('terminar con una línea de resumen: queda en la partida y libera el encuentro activo', async () => {
     expect((await api(live.base, ana, 'POST', `/encounters/${encId}/end`, { summary: 'x' })).status).toBe(403);
     const r = await api(live.base, dm, 'POST', `/encounters/${encId}/end`, { summary: 'Los lobos huyen hacia el puerto' });
