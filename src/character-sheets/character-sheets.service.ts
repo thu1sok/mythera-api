@@ -3,7 +3,9 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { SheetChangesService } from '../realtime/sheet-changes.service';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
@@ -22,6 +24,7 @@ export class CharacterSheetsService {
     private readonly sheetModel: Model<CharacterSheetDocument>,
     @InjectModel(Character.name)
     private readonly characterModel: Model<CharacterDocument>,
+    @Optional() private readonly sheetChanges?: SheetChangesService,
   ) {}
 
   async findAll(): Promise<CharacterSheet[]> {
@@ -117,9 +120,11 @@ export class CharacterSheetsService {
       if (valor !== undefined) cambios[campo] = valor;
     }
 
-    return this.sheetModel
+    const updated = await this.sheetModel
       .findByIdAndUpdate(id, { $set: cambios }, { new: true })
       .exec();
+    this.sheetChanges?.notify(id);
+    return updated;
   }
 
   /**
@@ -134,9 +139,11 @@ export class CharacterSheetsService {
     if (!dto.build) {
       throw new BadRequestException('Falta el bloque build');
     }
-    return this.sheetModel
+    const updated = await this.sheetModel
       .findByIdAndUpdate(id, { $set: { build: dto.build } }, { new: true })
       .exec();
+    this.sheetChanges?.notify(id);
+    return updated;
   }
 
   async remove(id: string): Promise<void> {

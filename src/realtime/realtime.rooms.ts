@@ -1,0 +1,8 @@
+/** Una sala por partida del día: lo que se comparte en vivo es la tarde, no la campaña. */
+export const gameDayRoom = (gameDayId: string) => `game-day:${gameDayId}`;
+
+/**
+ * Sala de aviso por campaña: solo sirve para que quien tenga la campaña abierta se entere
+ * de que se ha abierto (o cerrado) una partida. No viaja nada más por aquí.
+ */
+export const campaignRoom = (campaignId: string) => `campaign:${campaignId}`;

@@ -1,0 +1,77 @@
+import { Body, Controller, Delete, Param, Post, Put, Req } from '@nestjs/common';
+import { AuthenticatedUser } from '../auth/active-user';
+import { AddCreaturesDto, AddManualParticipantDto, ConditionDto, EndEncounterDto, HpChangeDto, SetInitiativeDto, SetOrderDto, StartEncounterDto } from './dto';
+import { EncountersService } from './encounters.service';
+
+type Req = { user: AuthenticatedUser };
+
+/** Todo devuelve el encuentro tal como queda; el resto de la mesa lo recibe por el socket. */
+@Controller()
+export class EncountersController {
+  constructor(private readonly encounters: EncountersService) {}
+
+  @Post('game-days/:id/encounters')
+  start(@Param('id') id: string, @Body() dto: StartEncounterDto, @Req() req: Req) {
+    return this.encounters.start(id, req.user, dto.title);
+  }
+
+  @Post('encounters/:id/initiative')
+  initiative(@Param('id') id: string, @Body() dto: SetInitiativeDto, @Req() req: Req) {
+    return this.encounters.setInitiative(id, req.user, dto.participantId, dto.value, dto.method, dto.dexMod).then((e) => e.toObject());
+  }
+
+  @Post('encounters/:id/creatures')
+  creatures(@Param('id') id: string, @Body() dto: AddCreaturesDto, @Req() req: Req) {
+    return this.encounters.addCreatures(id, req.user, dto.creatureId, dto.count ?? 1).then((e) => e.toObject());
+  }
+
+  @Post('encounters/:id/manual')
+  manual(@Param('id') id: string, @Body() dto: AddManualParticipantDto, @Req() req: Req) {
+    return this.encounters.addManual(id, req.user, dto).then((e) => e.toObject());
+  }
+
+  @Put('encounters/:id/order')
+  order(@Param('id') id: string, @Body() dto: SetOrderDto, @Req() req: Req) {
+    return this.encounters.setOrder(id, req.user, dto.order).then((e) => e.toObject());
+  }
+
+  @Post('encounters/:id/order/auto')
+  autoSort(@Param('id') id: string, @Req() req: Req) {
+    return this.encounters.autoSort(id, req.user).then((e) => e.toObject());
+  }
+
+  @Post('encounters/:id/combat')
+  combat(@Param('id') id: string, @Req() req: Req) {
+    return this.encounters.startCombat(id, req.user).then((e) => e.toObject());
+  }
+
+  @Post('encounters/:id/next')
+  next(@Param('id') id: string, @Req() req: Req) {
+    return this.encounters.next(id, req.user).then((e) => e.toObject());
+  }
+
+  @Post('encounters/:id/previous')
+  previous(@Param('id') id: string, @Req() req: Req) {
+    return this.encounters.previous(id, req.user).then((e) => e.toObject());
+  }
+
+  @Delete('encounters/:id/participants/:pid')
+  remove(@Param('id') id: string, @Param('pid') pid: string, @Req() req: Req) {
+    return this.encounters.remove(id, req.user, pid).then((e) => e.toObject());
+  }
+
+  @Post('encounters/:id/participants/:pid/hp')
+  hp(@Param('id') id: string, @Param('pid') pid: string, @Body() dto: HpChangeDto, @Req() req: Req) {
+    return this.encounters.changeHp(id, req.user, pid, dto.delta).then((e) => e.toObject());
+  }
+
+  @Post('encounters/:id/participants/:pid/conditions')
+  condition(@Param('id') id: string, @Param('pid') pid: string, @Body() dto: ConditionDto, @Req() req: Req) {
+    return this.encounters.changeCondition(id, req.user, pid, dto.add, dto.remove).then((e) => e.toObject());
+  }
+
+  @Post('encounters/:id/end')
+  end(@Param('id') id: string, @Body() dto: EndEncounterDto, @Req() req: Req) {
+    return this.encounters.end(id, req.user, dto.summary);
+  }
+}

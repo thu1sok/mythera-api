@@ -1,0 +1,99 @@
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsMongoId, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+
+export class OpenGameDayDto {
+  @IsOptional() @IsString() @MaxLength(120)
+  title?: string;
+
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  date?: string;
+}
+
+export class JoinGameDayDto {
+  @IsMongoId()
+  characterId!: string;
+}
+
+export class AddManualPlayerDto {
+  @IsString() @MinLength(1) @MaxLength(60)
+  name!: string;
+}
+
+export class ChatMessageDto {
+  @IsString() @MinLength(1) @MaxLength(2000)
+  text!: string;
+}
+
+export class NoteDto {
+  @IsString() @MinLength(1) @MaxLength(500)
+  text!: string;
+}
+
+export class StartEncounterDto {
+  @IsOptional() @IsString() @MaxLength(120)
+  title?: string;
+}
+
+export class SetInitiativeDto {
+  @IsString()
+  participantId!: string;
+
+  @Type(() => Number) @IsInt() @Min(-20) @Max(60)
+  value!: number;
+
+  @IsIn(['rolled', 'typed'])
+  method!: 'rolled' | 'typed';
+
+  /** Para los empates. Los personajes lo mandan desde su ficha. */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(-10) @Max(15)
+  dexMod?: number;
+}
+
+export class AddCreaturesDto {
+  @IsMongoId()
+  creatureId!: string;
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(20)
+  count?: number;
+}
+
+export class AddManualParticipantDto {
+  @IsString() @MinLength(1) @MaxLength(60)
+  name!: string;
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(-20) @Max(60)
+  initiative?: number;
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(-10) @Max(15)
+  dexMod?: number;
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(50)
+  armorClass?: number;
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(9999)
+  hpMax?: number;
+}
+
+export class SetOrderDto {
+  @IsArray() @ArrayMaxSize(200) @IsString({ each: true })
+  order!: string[];
+}
+
+export class HpChangeDto {
+  /** Negativo, daño; positivo, curación. */
+  @Type(() => Number) @IsInt() @Min(-9999) @Max(9999)
+  delta!: number;
+}
+
+export class ConditionDto {
+  @IsOptional() @IsString() @MaxLength(60)
+  add?: string;
+
+  @IsOptional() @IsString() @MaxLength(60)
+  remove?: string;
+}
+
+export class EndEncounterDto {
+  @IsOptional() @IsString() @MaxLength(300)
+  summary?: string;
+}
