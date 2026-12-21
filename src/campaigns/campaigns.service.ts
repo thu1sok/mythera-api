@@ -128,6 +128,8 @@ export class CampaignsService {
                 name: n.name.trim(),
                 role: typeof n.role === 'string' ? n.role.trim() : '',
                 notes: typeof n.notes === 'string' ? n.notes.trim() : '',
+                imageUrl: typeof n.imageUrl === 'string' ? n.imageUrl.trim() : '',
+                creatureId: typeof n.creatureId === 'string' ? n.creatureId.trim() : '',
               }))
           : [],
       }));

@@ -43,6 +43,16 @@ export class CampaignsController {
     return this.campaignsService.createForUser(dto, req.user?.userId);
   }
 
+  @Post('npc-portrait')
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadNpcPortrait(@UploadedFile() file: Express.Multer.File) {
+    if (!file) {
+      throw new BadRequestException('Image file is required');
+    }
+    const imageUrl = await this.cloudinaryService.uploadImage(file);
+    return { imageUrl };
+  }
+
   @Post(':id/image')
   @UseInterceptors(FileInterceptor('file'))
   async uploadCampaignImage(

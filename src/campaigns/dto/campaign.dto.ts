@@ -238,6 +238,14 @@ export class TempNpcRefDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @IsString()
+  imageUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  creatureId?: string;
 }
 
 export class EventBlockDto {

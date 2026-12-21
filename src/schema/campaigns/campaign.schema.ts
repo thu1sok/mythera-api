@@ -214,6 +214,12 @@ export class TempNpcRef {
 
   @Prop({ required: false, default: '' })
   notes?: string;
+
+  @Prop({ required: false, default: '' })
+  imageUrl?: string;
+
+  @Prop({ required: false, default: '' })
+  creatureId?: string;
 }
 
 export const TempNpcRefSchema = SchemaFactory.createForClass(TempNpcRef);
