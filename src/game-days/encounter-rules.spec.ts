@@ -80,6 +80,14 @@ describe('el turnero', () => {
     expect(s).toEqual(expect.objectContaining({ currentId: 'a', round: 2 }));
   });
 
+  it('un pendiente que el máster arrastró al medio no descoloca el turno de los demás', () => {
+    const withPending = mapOf(...xs, e('p', null));
+    const s: TurnState = { order: ['a', 'p', 'b', 'c'], round: 1, currentId: 'b' };
+    expect(nextTurn(s, withPending)).toEqual(expect.objectContaining({ currentId: 'c', round: 1 }));
+    expect(previousTurn(s, withPending)).toEqual(expect.objectContaining({ currentId: 'a', round: 1 }));
+    expect(nextTurn({ ...s, currentId: 'a' }, withPending).currentId).toBe('b');
+  });
+
   it('quitar a alguien que va ANTES del turno actual no cambia a quién le toca', () => {
     const s: TurnState = { order: ['a', 'b', 'c'], round: 3, currentId: 'b' };
     const after = removeFromTurns(s, 'a', byId);

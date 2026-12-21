@@ -77,7 +77,14 @@ describe('Encuentro en vivo (API + socket, contra Mongo local mythera_e2e)', () 
     const fixed = ['Papaya', 'Tuno', 'Lobo 1', 'Lobo 2'].map((n) => pid(enc, n));
     expect((await api(live.base, ana, 'PUT', `/encounters/${encId}/order`, { order: fixed })).status).toBe(403);
     expect((await api(live.base, dm, 'PUT', `/encounters/${encId}/order`, { order: fixed.slice(1) })).status).toBe(400);
-    const r = await api(live.base, dm, 'PUT', `/encounters/${encId}/order`, { order: fixed });
+    // Lobos con números fijos, para que el orden del máster (Papaya antes que Tuno, que le gana
+    // por DES) sea distinto del de la regla pase lo que pase con los dados.
+    await api(live.base, dm, 'POST', `/encounters/${encId}/initiative`, { participantId: pid(enc, 'Lobo 1'), value: 10, method: 'typed' });
+    await api(live.base, dm, 'POST', `/encounters/${encId}/initiative`, { participantId: pid(enc, 'Lobo 2'), value: 8, method: 'typed' });
+    let r = await api(live.base, dm, 'PUT', `/encounters/${encId}/order`, { order: fixed });
+    expect(names(r.body)).toEqual(['Papaya', 'Tuno', 'Lobo 1', 'Lobo 2']);
+    // Colocar a otro después no deshace lo arrastrado.
+    r = await api(live.base, dm, 'POST', `/encounters/${encId}/initiative`, { participantId: pid(enc, 'Lobo 2'), value: 8, method: 'typed' });
     expect(names(r.body)).toEqual(['Papaya', 'Tuno', 'Lobo 1', 'Lobo 2']);
   });
 
