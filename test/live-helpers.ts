@@ -73,8 +73,8 @@ export function next<T = any>(s: Socket, ev: string, ms = 3000, pred: (x: T) => 
   });
 }
 
-export async function seedCampaign(db: Connection, ownerUserId: string): Promise<string> {
-  const r = await db.collection('campaigns').insertOne({ ownerUserId, title: 'Campaña e2e', status: 'active', adventures: [], playerCharacterIds: [] });
+export async function seedCampaign(db: Connection, ownerUserId: string, extra: Record<string, unknown> = {}): Promise<string> {
+  const r = await db.collection('campaigns').insertOne({ ownerUserId, title: 'Campaña e2e', status: 'active', adventures: [], playerCharacterIds: [], ...extra });
   return String(r.insertedId);
 }
 

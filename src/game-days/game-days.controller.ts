@@ -17,6 +17,12 @@ export class GameDaysController {
     private readonly encounters: EncountersService,
   ) {}
 
+  /** Para el menú: todas las que puede ver quien pregunta, las abiertas primero. */
+  @Get('game-days')
+  listMine(@Req() req: Req) {
+    return this.gameDays.listForUser(req.user);
+  }
+
   @Get('campaigns/:campaignId/game-days')
   list(@Param('campaignId') campaignId: string) {
     return this.gameDays.listForCampaign(campaignId);

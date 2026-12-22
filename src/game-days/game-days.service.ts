@@ -81,6 +81,30 @@ export class GameDaysService implements OnModuleInit {
     return this.gameDays.find({ campaignId }, { players: 0 }).sort({ openedAt: -1 }).limit(100).lean().exec();
   }
 
+  /**
+   * Las partidas de todas las campañas que este usuario puede ver, para el menú y la lista:
+   * las abiertas delante y luego la historia. Mismo criterio que los Arcos Narrativos: una
+   * campaña en borrador solo la ve su dueño. De los que se sientan a la mesa sale lo justo
+   * para saber quién es quién (y para que la ficha encuentre su partida).
+   */
+  async listForUser(user: AuthenticatedUser) {
+    const campaigns = await this.campaigns
+      .find({ $or: [{ status: { $ne: 'draft' } }, { ownerUserId: user.userId }] }, { title: 1, ownerUserId: 1 })
+      .sort({ updatedAt: -1 })
+      .lean()
+      .exec();
+    const campaignId = { $in: campaigns.map((c) => String(c._id)) };
+    const fields = { campaignId: 1, ownerUserId: 1, ownerName: 1, date: 1, title: 1, status: 1, openedAt: 1, closedAt: 1, 'players.name': 1, 'players.userId': 1, 'players.sheetId': 1 };
+    const [open, closed] = await Promise.all([
+      this.gameDays.find({ campaignId, status: 'open' }, fields).sort({ openedAt: -1 }).lean().exec(),
+      this.gameDays.find({ campaignId, status: 'closed' }, fields).sort({ openedAt: -1 }).limit(200).lean().exec(),
+    ]);
+    return {
+      campaigns: campaigns.map((c) => ({ _id: String(c._id), title: c.title })),
+      gameDays: [...open, ...closed],
+    };
+  }
+
   async openForCampaign(campaignId: string) {
     return this.gameDays.findOne({ campaignId, status: 'open' }).lean().exec();
   }

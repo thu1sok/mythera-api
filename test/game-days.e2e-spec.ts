@@ -111,6 +111,22 @@ describe('Partida del día (API + socket, contra Mongo local mythera_e2e)', () =
     expect(st.gameDay.players[0].name).toBe('Papaya');
   });
 
+  it('la lista del menú: la abierta delante, con quién se sienta; un borrador ajeno no sale', async () => {
+    const draft = await seedCampaign(live.db, dmId, { title: 'En borrador', status: 'draft' });
+    const other = await seedCampaign(live.db, dmId, { title: 'La otra' });
+    const enBorrador = (await api(live.base, dmToken, 'POST', `/campaigns/${draft}/game-days`, { title: 'Secreta' })).body._id;
+    const vieja = (await api(live.base, dmToken, 'POST', `/campaigns/${other}/game-days`, { title: 'La semana pasada' })).body._id;
+    await api(live.base, dmToken, 'POST', `/game-days/${vieja}/close`);
+
+    const mine = (await api(live.base, ana, 'GET', '/game-days')).body;
+    expect(mine.campaigns.map((c: any) => c.title).sort()).toEqual(['Campaña e2e', 'La otra']);
+    expect(mine.gameDays.map((g: any) => [g.title, g.status])).toEqual([['La emboscada del puerto', 'open'], ['La semana pasada', 'closed']]);
+    expect(mine.gameDays[0].players[0]).toEqual({ name: 'Papaya', userId: expect.any(String), sheetId: expect.any(String) });
+
+    const dms = (await api(live.base, dmToken, 'GET', '/game-days')).body;
+    expect(dms.gameDays.map((g: any) => g._id)).toContain(enBorrador);
+  });
+
   it('cerrar: solo el máster; después ya no se escribe en ella', async () => {
     const { gameDay } = (await api(live.base, ana, 'GET', `/campaigns/${campaignId}/game-days/open`)).body;
     const id = gameDay._id;
