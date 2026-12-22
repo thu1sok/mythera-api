@@ -253,6 +253,10 @@ export class EventBlockDto {
   @IsString()
   id?: string;
 
+  @IsOptional()
+  @IsString()
+  parentId?: string;
+
   @IsString()
   @IsIn(EVENT_BLOCK_TYPES)
   type: EventBlockType;
