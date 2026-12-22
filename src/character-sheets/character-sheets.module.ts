@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { CharacterSheetsController } from './character-sheets.controller';
 import { CharacterSheetsService } from './character-sheets.service';
+import { SheetCheckService } from './sheet-check.service';
 import {
   CharacterSheet,
   CharacterSheetSchema,
@@ -18,7 +19,7 @@ import { SharedModule } from '../shared/shared.module';
     SharedModule,
   ],
   controllers: [CharacterSheetsController],
-  providers: [CharacterSheetsService],
+  providers: [CharacterSheetsService, SheetCheckService],
   exports: [CharacterSheetsService],
 })
 export class CharacterSheetsModule {}
