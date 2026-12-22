@@ -211,6 +211,8 @@ export class GameDaysService implements OnModuleInit {
     await this.writeLog(id, user, [{ type: 'player-joined', participantName: player.name, data: { kind: player.kind, characterId: player.characterId ?? null, userName: player.userName ?? null } }]);
     this.joinHooks.forEach((h) => void h(updated, player, user));
     await this.broadcast(id);
+    // También a quien no está en la sala: la ficha abierta en otra pantalla sabe así que está en la mesa.
+    this.realtime.toCampaign(gd.campaignId, 'campaign:game-day', { campaignId: gd.campaignId, gameDayId: id, status: 'open', title: gd.title });
     return updated.toObject();
   }
 

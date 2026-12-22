@@ -61,7 +61,11 @@ describe('Partida del día (API + socket, contra Mongo local mythera_e2e)', () =
     await dmSock.emitWithAck('game-day:enter', { gameDayId: id });
 
     const seen = next<any>(dmSock, 'game-day:state', 3000, (s) => s.gameDay.players.length === 1);
+    // El menú y la ficha, que miran la campaña y no la partida, también se enteran.
+    await dmSock.emitWithAck('campaign:watch', { campaignId });
+    const aviso = next(dmSock, 'campaign:game-day');
     const j = await api(live.base, ana, 'POST', `/game-days/${id}/join`, { characterId: papaya.characterId });
+    expect(await aviso).toEqual(expect.objectContaining({ gameDayId: id, status: 'open' }));
     expect(j.status).toBe(201);
     const state = await seen;
     expect(state.gameDay.players[0]).toEqual(expect.objectContaining({ kind: 'user', name: 'Papaya', sheetId: papaya.sheetId }));
