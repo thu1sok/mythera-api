@@ -6,6 +6,7 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { randomUUID } from 'crypto';
+import { PartyMovesService } from '../realtime/party-moves.service';
 import {
   AdventureHexCell,
   Campaign,
@@ -42,6 +43,7 @@ export class CampaignsService {
   constructor(
     @InjectModel(Campaign.name)
     private readonly campaignModel: Model<CampaignDocument>,
+    private readonly partyMoves: PartyMovesService,
   ) {}
 
   private requireOwnerId(userId?: string): string {
@@ -519,6 +521,7 @@ export class CampaignsService {
     if (!updated) {
       throw new NotFoundException('Campaign not found');
     }
+    if (dto.travelClock !== undefined) this.partyMoves.notify(id);
     return updated;
   }
 

@@ -111,6 +111,22 @@ describe('Partida del día (API + socket, contra Mongo local mythera_e2e)', () =
     expect(st.gameDay.players[0].name).toBe('Papaya');
   });
 
+  it('mover al grupo: el máster guarda su campaña y la mesa recibe la casilla, sin nada de la aventura', async () => {
+    const { gameDay } = (await api(live.base, ana, 'GET', `/campaigns/${campaignId}/game-days/open`)).body;
+    const id = gameDay._id;
+    expect((await api(live.base, ana, 'GET', `/game-days/${id}/state`)).body.party).toBeNull();
+    const anaSock = sock(ana);
+    await next(anaSock, 'connect');
+    await anaSock.emitWithAck('game-day:enter', { gameDayId: id });
+    const moved = next<any>(anaSock, 'game-day:state', 3000, (s) => !!s.party);
+    const travelClock = { day: 2, partyPosition: { col: 114, row: 162, adventureId: 'adv-secreta', hexId: 'hex_114_162' } };
+    expect((await api(live.base, ana, 'PATCH', `/campaigns/${campaignId}`, { travelClock })).status).toBe(404);
+    expect((await api(live.base, dmToken, 'PATCH', `/campaigns/${campaignId}`, { travelClock })).status).toBe(200);
+    expect((await moved).party).toEqual({ col: 114, row: 162 });
+    expect((await api(live.base, ana, 'GET', `/game-days/${id}/state`)).body.party).toEqual({ col: 114, row: 162 });
+    anaSock.close();
+  });
+
   it('la lista del menú: la abierta delante, con quién se sienta; un borrador ajeno no sale', async () => {
     const draft = await seedCampaign(live.db, dmId, { title: 'En borrador', status: 'draft' });
     const other = await seedCampaign(live.db, dmId, { title: 'La otra' });
@@ -138,5 +154,7 @@ describe('Partida del día (API + socket, contra Mongo local mythera_e2e)', () =
     expect((await api(live.base, ana, 'GET', `/campaigns/${campaignId}/game-days/open`)).body.gameDay).toBeNull();
     const list = (await api(live.base, ana, 'GET', `/campaigns/${campaignId}/game-days`)).body;
     expect(list).toHaveLength(1);
+    // La campaña sigue andando: una partida de otro día no enseña la casilla de hoy.
+    expect((await api(live.base, ana, 'GET', `/game-days/${id}/state`)).body.party).toBeNull();
   });
 });

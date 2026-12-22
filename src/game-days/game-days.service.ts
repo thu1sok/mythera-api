@@ -11,6 +11,7 @@ import { Encounter, EncounterDocument } from '../schema/game-days/encounter.sche
 import { GameChatMessage, GameLogEntry, GameLogType } from '../schema/game-days/game-log.schema';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SheetChangesService } from '../realtime/sheet-changes.service';
+import { PartyMovesService } from '../realtime/party-moves.service';
 
 export const displayName = (u: AuthenticatedUser) => u.displayName || u.username;
 
@@ -41,6 +42,7 @@ export class GameDaysService implements OnModuleInit {
     @InjectModel(CharacterSheet.name) private readonly sheets: Model<CharacterSheet>,
     private readonly realtime: RealtimeService,
     private readonly sheetChanges: SheetChangesService,
+    private readonly partyMoves: PartyMovesService,
   ) {}
 
   /**
@@ -54,6 +56,11 @@ export class GameDaysService implements OnModuleInit {
     this.sheetChanges.subscribe(async (sheetId) => {
       const open = await this.gameDays.find({ status: 'open', 'players.sheetId': sheetId }, { _id: 1 }).lean().exec();
       for (const gd of open) this.realtime.toGameDay(String(gd._id), 'sheet:changed', { sheetId });
+    });
+    // El máster mueve al grupo desde su campaña: la mesa lo ve en el mapa.
+    this.partyMoves.subscribe(async (campaignId) => {
+      const open = await this.gameDays.findOne({ campaignId, status: 'open' }, { _id: 1 }).lean().exec();
+      if (open) await this.broadcast(String(open._id));
     });
   }
 
@@ -69,12 +76,25 @@ export class GameDaysService implements OnModuleInit {
   /** Lo que el cliente lee al conectar y al reconectar: la partida, su encuentro y lo reciente. */
   async state(id: string) {
     const gd = await this.get(id);
-    const [encounter, encounters, chat] = await Promise.all([
+    const [encounter, encounters, chat, party] = await Promise.all([
       gd.activeEncounterId ? this.encounters.findById(gd.activeEncounterId).lean().exec() : null,
       this.encounters.find({ gameDayId: id, status: 'ended' }, { participants: 0, order: 0 }).sort({ startedAt: 1 }).lean().exec(),
       this.chatPage(id),
+      this.partyOf(gd),
     ]);
-    return { gameDay: gd.toObject(), encounter, endedEncounters: encounters, chat };
+    return { gameDay: gd.toObject(), encounter, endedEncounters: encounters, chat, party };
+  }
+
+  /**
+   * La casilla del grupo, y nada más de la campaña: la aventura y sus casillas son del máster.
+   * En una partida cerrada no hay: la campaña ha seguido andando y sería la de hoy, no la de
+   * aquella tarde.
+   */
+  private async partyOf(gd: Pick<GameDay, 'campaignId' | 'status'>): Promise<{ col: number; row: number } | null> {
+    if (gd.status !== 'open' || !Types.ObjectId.isValid(gd.campaignId)) return null;
+    const campaign = await this.campaigns.findById(gd.campaignId, { 'travelClock.partyPosition': 1 }).lean().exec();
+    const pos = campaign?.travelClock?.partyPosition;
+    return pos ? { col: pos.col, row: pos.row } : null;
   }
 
   async listForCampaign(campaignId: string) {
@@ -289,8 +309,11 @@ export class GameDaysService implements OnModuleInit {
   async broadcast(gameDayId: string): Promise<void> {
     const gd = await this.gameDays.findById(gameDayId).lean().exec();
     if (!gd) return;
-    const encounter: Encounter | null = gd.activeEncounterId ? await this.encounters.findById(gd.activeEncounterId).lean().exec() : null;
-    this.realtime.toGameDay(gameDayId, 'game-day:state', { gameDay: gd, encounter });
+    const [encounter, party] = await Promise.all([
+      gd.activeEncounterId ? this.encounters.findById(gd.activeEncounterId).lean().exec() : null,
+      this.partyOf(gd),
+    ]);
+    this.realtime.toGameDay(gameDayId, 'game-day:state', { gameDay: gd, encounter, party });
   }
 
   /** Marca el encuentro activo solo si no hay otro: uno a la vez. */
