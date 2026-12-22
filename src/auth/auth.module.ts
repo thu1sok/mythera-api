@@ -6,6 +6,7 @@ import { UsersModule } from '../users/users.module';
 import { AuthController } from './auth.controller';
 import { JwtStrategy } from './jwt.strategy';
 import { getJwtSecret } from './jwt.constants';
+import { SocketAuthService } from './socket-auth.service';
 
 @Module({
   imports: [
@@ -18,8 +19,8 @@ import { getJwtSecret } from './jwt.constants';
       }),
     }),
   ],
-  providers: [AuthService, JwtStrategy],
+  providers: [AuthService, JwtStrategy, SocketAuthService],
   controllers: [AuthController],
-  exports: [AuthService],
+  exports: [AuthService, SocketAuthService],
 })
 export class AuthModule {}
