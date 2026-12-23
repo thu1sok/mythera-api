@@ -10,7 +10,10 @@ import { SheetHpRulesDto } from '../character-sheets/dto';
 import { GameDayDocument, GamePlayer } from '../schema/game-days/game-day.schema';
 import { Encounter, EncounterDocument, EncounterTreasure, Participant } from '../schema/game-days/encounter.schema';
 import { GameDaysService, LogDraft } from './game-days.service';
+import { hasChallenge } from '../compendium-creatures/challenge-rating';
 import { creatureDexMod, creatureInitiativeBonus, rollD20 } from './creature-initiative';
+import { carryOver, givenSummary } from './closing';
+import { encounterForTable } from './table-view';
 import { autoOrder, LAIR_DEX_MOD, lairInitiativeAt, nextTurn, OrderEntry, placeInOrder, previousTurn, removeFromTurns, startCombat, TurnState, validateManualOrder } from './encounter-rules';
 
 type Mutation = (enc: EncounterDocument, gd: GameDayDocument) => LogDraft[] | Promise<LogDraft[]>;
@@ -125,6 +128,12 @@ export class EncountersService implements OnModuleInit {
     }
   }
 
+  /** El encuentro como lo puede ver quien pregunta: entero, el máster; los demás, lo de la mesa. */
+  async forUser(enc: EncounterDocument, user: AuthenticatedUser) {
+    const gd = await this.gameDays.get(enc.gameDayId);
+    return this.gameDays.isMaster(gd, user) ? enc.toObject() : encounterForTable(enc.toObject());
+  }
+
   private participant(enc: EncounterDocument, id: string): Participant {
     const p = enc.participants.find((x) => x.id === id);
     if (!p) throw new NotFoundException('Ese participante no está en el encuentro.');
@@ -147,7 +156,7 @@ export class EncountersService implements OnModuleInit {
    * y los tesoros se copian, y a partir de aquí son los de esta sala. Pulsarlo otra vez lleva a
    * la que ya está abierta.
    */
-  async openRoom(campaignId: string, blockId: string, user: AuthenticatedUser): Promise<{ gameDayId: string; encounterId: string; missingCreatures: number }> {
+  async openRoom(campaignId: string, blockId: string, user: AuthenticatedUser): Promise<{ gameDayId: string; encounterId: string; missingCreatures: number; treasuresClosed: boolean }> {
     const campaign = await this.gameDays.campaignOfMaster(campaignId, user);
     const found = findEncounterBlock(campaign, blockId);
     if (!found) throw new NotFoundException('Ese encuentro no está en la campaña. Guarda los cambios de la aventura y vuelve a intentarlo.');
@@ -156,7 +165,7 @@ export class EncountersService implements OnModuleInit {
     const already = await this.gameDays.openForCampaign(campaignId);
     if (already?.activeEncounterId) {
       const active = await this.gameDays.encounterDoc(already.activeEncounterId);
-      if (active?.blockId === blockId) return { gameDayId: String(already._id), encounterId: String(active._id), missingCreatures: 0 };
+      if (active?.blockId === blockId) return { gameDayId: String(already._id), encounterId: String(active._id), missingCreatures: 0, treasuresClosed: false };
       throw new ConflictException(`Hay otro encuentro en marcha${active?.title ? ` («${active.title}»)` : ''}. Termínalo antes de abrir este.`);
     }
     const gameDayId = String(already?._id ?? (await this.gameDays.open(campaignId, user))._id);
@@ -176,6 +185,7 @@ export class EncountersService implements OnModuleInit {
         lair: { initiative, fromRound, laterInitiative }, armorClass: null, hpCurrent: null, hpMax: null, conditions: [], addedAt: new Date(),
       });
     }
+    const { treasures, treasuresClosed } = await this.treasuresFor(campaignId, block);
     const enc = await this.create(gd, user, {
       title: block.title || 'Encuentro',
       blockId,
@@ -183,11 +193,23 @@ export class EncountersService implements OnModuleInit {
       campaignTitle: campaign.title,
       lair: block.lair ?? null,
       notes: (block.encounterNotes ?? []).map(({ id, text }) => ({ id, text })),
-      treasures: await this.gameDays.treasuresOf(block),
+      treasures,
     }, extras);
     const encounterId = String(enc._id);
     this.gameDays.announceRoom(gd, encounterId, enc.title, campaign.title);
-    return { gameDayId, encounterId, missingCreatures };
+    return { gameDayId, encounterId, missingCreatures, treasuresClosed };
+  }
+
+  /**
+   * Un encuentro terminado no vuelve a ofrecer sus tesoros. Si lo que se cerró fue la partida,
+   * con el encuentro a medias, sale lo que quedaba por dar.
+   */
+  private async treasuresFor(campaignId: string, block: EventBlock): Promise<{ treasures: EncounterTreasure[]; treasuresClosed: boolean }> {
+    const model = this.gameDays.encounterModel();
+    if (await model.exists({ campaignId, blockId: block.id, treasuresClosed: true })) return { treasures: [], treasuresClosed: true };
+    const fresh = await this.gameDays.treasuresOf(block);
+    const before = await model.findOne({ campaignId, blockId: block.id }).sort({ startedAt: -1 }).select('+treasures').lean().exec();
+    return { treasures: carryOver(fresh, (before?.treasures ?? []) as EncounterTreasure[]), treasuresClosed: false };
   }
 
   private async create(gd: GameDayDocument, user: AuthenticatedUser, data: Pick<Encounter, 'title'> & Partial<Encounter>, extras: Participant[]) {
@@ -313,10 +335,13 @@ export class EncountersService implements OnModuleInit {
 
   // --- turnero ---------------------------------------------------------------------
 
-  /** Quién juega turno ahora mismo. La vida de una criatura está aquí; la de un personaje, en su ficha. */
+  /**
+   * Quién juega turno ahora mismo. A una criatura a 0 se la salta. A un personaje a 0, no: en su
+   * turno tira la salvación contra muerte. Solo se le salta si ya ha muerto, y eso lo sabe su ficha.
+   */
   private async standing(enc: EncounterDocument): Promise<Map<string, OrderEntry>> {
-    const down = await this.gameDays.sheetsDown(enc.participants.flatMap((p) => (p.kind === 'character' && p.sheetId ? [p.sheetId] : [])));
-    return new Map(enc.participants.map((p) => [p.id, { ...entryOf(p), down: p.kind === 'character' ? !!p.sheetId && down.has(p.sheetId) : p.hpCurrent === 0 }]));
+    const dead = await this.gameDays.sheetsDead(enc.participants.flatMap((p) => (p.kind === 'character' && p.sheetId ? [p.sheetId] : [])));
+    return new Map(enc.participants.map((p) => [p.id, { ...entryOf(p), down: p.kind === 'character' ? !!p.sheetId && dead.has(p.sheetId) : p.hpCurrent === 0 }]));
   }
 
   /** Volver a la ronda 1 y al primero. La vida y los estados no se tocan: están en las fichas. */
@@ -362,6 +387,7 @@ export class EncountersService implements OnModuleInit {
       const before = enc.round;
       applyTurn(enc, removeFromTurns(turnOf(enc), participantId, await this.standing(enc)));
       enc.participants = enc.participants.filter((x) => x.id !== participantId);
+      if (p.kind === 'creature') enc.gone = [...(enc.gone ?? []), { id: p.id, name: p.name, creatureId: p.creatureId, down: p.hpCurrent === 0 }];
       const drafts: LogDraft[] = [{ type: 'participant-removed', participantId: p.id, participantName: p.name, data: { kind: p.kind, round: before } }];
       if (enc.round !== before) drafts.push({ type: 'round-started', data: { round: enc.round } });
       return drafts;
@@ -401,7 +427,7 @@ export class EncountersService implements OnModuleInit {
       const { before, after } = await this.sheetOrders.vida(target.p.sheetId!, user, delta, sheetRules);
       if (delta !== 0) {
         await this.logSheet(target.enc, user, target.p, [
-          { type: delta < 0 ? 'damage' : 'healing', data: { amount: Math.abs(delta), before: before.hpCurrent, after: after.hpCurrent, max: sheetRules.hpMax } },
+          { type: delta < 0 ? 'damage' : 'healing', data: { amount: Math.abs(delta), before: before.hpCurrent, after: after.hpCurrent, max: sheetRules.hpMax, kind: 'character' } },
         ]);
       }
       return target.enc;
@@ -500,7 +526,7 @@ export class EncountersService implements OnModuleInit {
     if (n < 1 || n > t.left) throw new ConflictException(t.left ? `Solo quedan ${t.left}.` : 'Ese tesoro ya está dado.');
     const given = { name: p.name, quantity: n, at: new Date() };
     const taken = await model.updateOne(
-      { _id: encounterId, treasures: { $elemMatch: { id: treasureId, left: { $gte: n } } } },
+      { _id: encounterId, status: 'active', treasures: { $elemMatch: { id: treasureId, left: { $gte: n } } } },
       { $inc: { 'treasures.$.left': -n }, $push: { 'treasures.$.given': given } },
     ).exec();
     if (taken.modifiedCount !== 1) throw new ConflictException('Ese tesoro se acaba de dar.');
@@ -519,10 +545,45 @@ export class EncountersService implements OnModuleInit {
 
   // --- terminar --------------------------------------------------------------------
 
-  async end(encounterId: string, user: AuthenticatedUser, summary?: string) {
+  /**
+   * El reparto que se propone: cada criatura con los PX de su valor de desafío y si ha caído, y
+   * los personajes que estaban. No reparte nada: las cifras finales las manda el máster al terminar.
+   */
+  async xpProposal(encounterId: string, user: AuthenticatedUser) {
+    const enc = await this.asMaster(encounterId, user, false);
+    const here = enc.participants.filter((p) => p.kind === 'creature' || (p.kind === 'manual' && !p.gamePlayerId));
+    const all = [...here.map((p) => ({ id: p.id, name: p.name, creatureId: p.creatureId, down: p.hpCurrent === 0 })), ...(enc.gone ?? [])];
+    const known = new Map<string, { xp: number; challengeRating?: string } | null>();
+    for (const id of new Set(all.flatMap((c) => (c.creatureId ? [c.creatureId] : [])))) known.set(id, await this.creatures.findOne(id, user.userId).catch(() => null));
+    return {
+      encounterId,
+      creatures: all.map(({ id, name, creatureId, down }) => {
+        const c = creatureId ? known.get(creatureId) : null;
+        // Por qué da 0, si da 0: que se vea al repartir y no después.
+        const without = !creatureId ? 'manual' : !c ? 'deleted' : !hasChallenge(c.challengeRating) ? 'no-challenge' : null;
+        return { id, name, defeated: down, xp: c?.xp ?? 0, without };
+      }),
+      characters: enc.participants.filter((p) => this.earnsXp(p)).map((p) => ({ id: p.id, name: p.name, hasSheet: !!p.sheetId })),
+    };
+  }
+
+  /** Los personajes de la mesa, también quien juega con ficha de papel. */
+  private earnsXp(p: Participant): boolean {
+    return p.kind === 'character' || (p.kind === 'manual' && !!p.gamePlayerId);
+  }
+
+  /**
+   * Terminar lo cierra: lo repartido queda en el registro, los tesoros no se vuelven a ofrecer y
+   * la experiencia entra en las fichas. Solo reparte quien consigue cerrarlo, así que dos clics
+   * no la dan dos veces. La que no entre en una ficha se dice por su nombre (`xpFailed`).
+   */
+  async end(encounterId: string, user: AuthenticatedUser, summary?: string, xp: { participantId: string; amount: number }[] = []) {
     const enc = await this.mutate(encounterId, user, { masterOnly: true }, (e) => {
+      if (new Set(xp.map((x) => x.participantId)).size !== xp.length) throw new BadRequestException('Hay alguien repetido en el reparto.');
+      if (xp.some((x) => !this.earnsXp(this.participant(e, x.participantId)))) throw new BadRequestException('La experiencia es para los personajes.');
       e.status = 'ended';
       e.endedAt = new Date();
+      e.treasuresClosed = true;
       e.summary = (summary || '').trim();
       return [{ type: 'encounter-ended', data: { round: e.round, summary: e.summary } }];
     }).catch((err) => {
@@ -530,11 +591,35 @@ export class EncountersService implements OnModuleInit {
       if (err instanceof ConflictException) return null;
       throw err;
     });
+    const xpFailed = enc ? await this.settle(enc, user, xp) : [];
     const doc = enc ?? (await this.gameDays.encounterDoc(encounterId));
     if (!doc) throw new NotFoundException('Encuentro no encontrado');
     await this.gameDays.releaseActiveEncounter(doc.gameDayId, encounterId);
     await this.gameDays.broadcast(doc.gameDayId);
-    return doc.toObject();
+    return { ...doc.toObject(), xpFailed };
+  }
+
+  private async settle(enc: EncounterDocument, user: AuthenticatedUser, xp: { participantId: string; amount: number }[]): Promise<string[]> {
+    const encounterId = String(enc._id);
+    const drafts: LogDraft[] = [];
+    const doc = await this.gameDays.encounterModel().findById(encounterId).select('+treasures').lean().exec();
+    const given = givenSummary((doc?.treasures ?? []) as EncounterTreasure[]);
+    if (given.length) drafts.push({ type: 'treasures-closed', encounterId, data: { given } });
+
+    const shares: { name: string; amount: number }[] = [];
+    const failed: string[] = [];
+    for (const { participantId, amount } of xp.filter((x) => x.amount > 0)) {
+      const p = this.participant(enc, participantId);
+      try {
+        if (p.sheetId) await this.sheetOrders.experiencia(p.sheetId, user, amount);
+        shares.push({ name: p.name, amount });
+      } catch {
+        failed.push(p.name);
+      }
+    }
+    if (shares.length) drafts.push({ type: 'xp-awarded', encounterId, data: { shares } });
+    await this.gameDays.writeLog(enc.gameDayId, user, drafts);
+    return failed;
   }
 
   /** Cerrar la partida termina el encuentro en marcha (sin resumen). */

@@ -9,3 +9,5 @@ export const campaignRoom = (campaignId: string) => `campaign:${campaignId}`;
 
 /** Cada cuenta, con todas sus pestañas: para avisos que son solo para alguien. */
 export const userRoom = (userId: string) => `user:${userId}`;
+/** Las conexiones de una persona dentro de una partida: para mandarle otra cosa que al resto de la mesa. */
+export const gameDayMemberRoom = (gameDayId: string, userId: string) => `${gameDayRoom(gameDayId)}:${userRoom(userId)}`;

@@ -117,7 +117,19 @@ export class GiveTreasureDto {
   quantity?: number;
 }
 
+export class XpShareDto {
+  @IsString()
+  participantId!: string;
+
+  @Type(() => Number) @IsInt() @Min(0) @Max(100000)
+  amount!: number;
+}
+
 export class EndEncounterDto {
   @IsOptional() @IsString() @MaxLength(300)
   summary?: string;
+
+  /** Cuánta experiencia se lleva cada uno. Sin esto, nadie recibe nada. */
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => XpShareDto)
+  xp?: XpShareDto[];
 }

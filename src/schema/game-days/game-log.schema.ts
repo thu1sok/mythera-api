@@ -19,6 +19,8 @@ export const GAME_LOG_TYPES = [
   'healing',
   'encounter-restarted',
   'treasure-given',
+  'treasures-closed',
+  'xp-awarded',
   'player-unlinked',
   'note',
 ] as const;

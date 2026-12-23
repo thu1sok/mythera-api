@@ -13,6 +13,7 @@ import { GameChatMessage, GameLogEntry, GameLogType } from '../schema/game-days/
 import { RealtimeService } from '../realtime/realtime.service';
 import { SheetChangesService } from '../realtime/sheet-changes.service';
 import { SheetPermissionsService } from '../sheet-permissions/sheet-permissions.service';
+import { encounterForTable, logEntryForTable } from './table-view';
 import { PartyMovesService } from '../realtime/party-moves.service';
 
 export const displayName = (u: AuthenticatedUser) => u.displayName || u.username;
@@ -78,15 +79,15 @@ export class GameDaysService implements OnModuleInit {
   }
 
   /** Lo que el cliente lee al conectar y al reconectar: la partida, su encuentro y lo reciente. */
-  async state(id: string) {
+  async state(id: string, user: AuthenticatedUser) {
     const gd = await this.get(id);
     const [encounter, encounters, chat, party] = await Promise.all([
       gd.activeEncounterId ? this.encounters.findById(gd.activeEncounterId).lean().exec() : null,
-      this.encounters.find({ gameDayId: id, status: 'ended' }, { participants: 0, order: 0 }).sort({ startedAt: 1 }).lean().exec(),
+      this.encounters.find({ gameDayId: id, status: 'ended' }, { participants: 0, order: 0, gone: 0 }).sort({ startedAt: 1 }).lean().exec(),
       this.chatPage(id),
       this.partyOf(gd),
     ]);
-    return { gameDay: gd.toObject(), encounter, endedEncounters: encounters, chat, party };
+    return { gameDay: gd.toObject(), encounter: encounter && (this.isMaster(gd, user) ? encounter : encounterForTable(encounter)), endedEncounters: encounters, chat, party };
   }
 
   /**
@@ -303,10 +304,10 @@ export class GameDaysService implements OnModuleInit {
     this.realtime.toGameDay(gameDayId, 'encounter:master-changed', { encounterId });
   }
 
-  /** De estas fichas, las que están a 0 (o muertas por Agotamiento). Sin vida guardada, está entera. */
-  async sheetsDown(sheetIds: string[]): Promise<Set<string>> {
-    const down = await this.sheets.find({ _id: { $in: sheetIds }, $or: [{ 'state.hpCurrent': { $lte: 0 } }, { 'state.exhaustion': { $gte: 6 } }] }, { _id: 1 }).lean().exec();
-    return new Set(down.map((s) => String(s._id)));
+  /** De estas fichas, las de personajes muertos: tres salvaciones falladas o Agotamiento 6. A 0 no basta. */
+  async sheetsDead(sheetIds: string[]): Promise<Set<string>> {
+    const dead = await this.sheets.find({ _id: { $in: sheetIds }, $or: [{ 'state.deathSaves.failures': { $gte: 3 } }, { 'state.exhaustion': { $gte: 6 } }] }, { _id: 1 }).lean().exec();
+    return new Set(dead.map((s) => String(s._id)));
   }
 
   // --- cuentas unidas a personajes ---------------------------------------------------
@@ -424,13 +425,17 @@ export class GameDaysService implements OnModuleInit {
       at: new Date(at + i),
     }));
     const saved = await this.log.insertMany(docs);
-    this.realtime.toGameDay(gameDayId, 'log:entries', saved.map((s) => s.toObject()));
+    const entries = saved.map((s) => s.toObject());
+    const owner = await this.gameDays.findById(gameDayId, { ownerUserId: 1 }).lean().exec();
+    this.realtime.toGameDaySplit(gameDayId, owner?.ownerUserId ?? '', 'log:entries', entries, entries.map(logEntryForTable));
   }
 
-  async logPage(gameDayId: string, encounterId?: string) {
+  async logPage(gameDayId: string, user: AuthenticatedUser, encounterId?: string) {
+    const master = this.isMaster(await this.get(gameDayId), user);
     const q: Record<string, unknown> = { gameDayId };
     if (encounterId) q['encounterId'] = encounterId;
-    return this.log.find(q).sort({ at: 1 }).limit(5000).lean().exec();
+    const entries = await this.log.find(q).sort({ at: 1 }).limit(5000).lean().exec();
+    return master ? entries : entries.map(logEntryForTable);
   }
 
   async note(id: string, user: AuthenticatedUser, text: string) {
@@ -443,7 +448,7 @@ export class GameDaysService implements OnModuleInit {
 
   // --- reparto ---------------------------------------------------------------------
 
-  /** Tras cada cambio sale el estado entero: el cliente solo reemplaza, no fusiona. */
+  /** Tras cada cambio sale el estado entero: el cliente solo reemplaza, no fusiona. El del máster y el de la mesa no son el mismo. */
   async broadcast(gameDayId: string): Promise<void> {
     const gd = await this.gameDays.findById(gameDayId).lean().exec();
     if (!gd) return;
@@ -451,7 +456,7 @@ export class GameDaysService implements OnModuleInit {
       gd.activeEncounterId ? this.encounters.findById(gd.activeEncounterId).lean().exec() : null,
       this.partyOf(gd),
     ]);
-    this.realtime.toGameDay(gameDayId, 'game-day:state', { gameDay: gd, encounter, party });
+    this.realtime.toGameDaySplit(gameDayId, gd.ownerUserId, 'game-day:state', { gameDay: gd, encounter, party }, { gameDay: gd, encounter: encounter && encounterForTable(encounter), party });
   }
 
   /** Marca el encuentro activo solo si no hay otro: uno a la vez. */

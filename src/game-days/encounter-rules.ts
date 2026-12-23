@@ -7,7 +7,7 @@ export interface OrderEntry {
   id: string;
   initiative: number | null;
   dexMod: number;
-  /** A 0 Puntos de Golpe: sigue en la lista, pero se le salta el turno. */
+  /** Una criatura a 0 o un personaje muerto: sigue en la lista, pero se le salta el turno. */
   down?: boolean;
   /** Solo las guaridas: su iniciativa no se tira, y puede cambiar a partir de una ronda. */
   lair?: LairRule;
@@ -94,7 +94,7 @@ export function orderForRound(order: string[], byId: Map<string, OrderEntry>, ro
   return out;
 }
 
-/** Juega turno quien ya tiene iniciativa y no está a 0. */
+/** Juega turno quien ya tiene iniciativa y no está fuera. Un personaje a 0 lo juega: tira su salvación contra muerte. */
 function playsTurn(id: string, byId: Map<string, OrderEntry>): boolean {
   const e = byId.get(id);
   return !!e && e.initiative !== null && !e.down;
@@ -108,7 +108,7 @@ export function startCombat(state: TurnState, byId: Map<string, OrderEntry>): Tu
 
 /**
  * «Siguiente turno». Se cuenta desde el sitio de quien juega ahora, aunque acabe de caer. Se
- * salta a quien está a 0 y a quien no tiene iniciativa; al dar la vuelta sube la ronda. Si no
+ * salta a quien está fuera (`down`) y a quien no tiene iniciativa; al dar la vuelta sube la ronda. Si no
  * queda nadie en pie, no se mueve nada.
  */
 export function nextTurn(state: TurnState, byId: Map<string, OrderEntry>): TurnState {

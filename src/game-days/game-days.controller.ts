@@ -52,8 +52,8 @@ export class GameDaysController {
   }
 
   @Get('game-days/:id/state')
-  state(@Param('id') id: string) {
-    return this.gameDays.state(id);
+  state(@Param('id') id: string, @Req() req: Req) {
+    return this.gameDays.state(id, req.user);
   }
 
   @Get('game-days/:id/join-options')
@@ -77,8 +77,8 @@ export class GameDaysController {
   }
 
   @Get('game-days/:id/log')
-  log(@Param('id') id: string, @Query('encounterId') encounterId?: string) {
-    return this.gameDays.logPage(id, encounterId);
+  log(@Param('id') id: string, @Req() req: Req, @Query('encounterId') encounterId?: string) {
+    return this.gameDays.logPage(id, req.user, encounterId);
   }
 
   /** Los últimos mensajes; `before` (ISO) para pedir los anteriores. */

@@ -110,6 +110,14 @@ export class EncounterTreasure {
 }
 export const EncounterTreasureSchema = SchemaFactory.createForClass(EncounterTreasure);
 
+/** Alguien que ya no está en la lista. Si cayó antes de que lo quitaran, cuenta para la experiencia. */
+export interface GoneCreature {
+  id: string;
+  name: string;
+  creatureId?: string;
+  down: boolean;
+}
+
 /** Un combate dentro de una partida del día. */
 @Schema({ collection: 'encounters', timestamps: true, optimisticConcurrency: true })
 export class Encounter {
@@ -150,6 +158,14 @@ export class Encounter {
 
   @Prop({ type: [ParticipantSchema], default: [] })
   participants!: Participant[];
+
+  /** Las criaturas que el máster ha ido quitando. A la mesa no le llega (ver table-view). */
+  @Prop({ type: [Object], default: [] })
+  gone?: GoneCreature[];
+
+  /** El máster lo dio por terminado: los tesoros de su bloque no se vuelven a ofrecer nunca. */
+  @Prop()
+  treasuresClosed?: boolean;
 
   /**
    * El orden de turnos, con ids. Se mantiene al insertar (iniciativa, luego Destreza) y el
