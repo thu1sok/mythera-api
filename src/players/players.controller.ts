@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Delete, Patch, UseInterceptors, UploadedFile } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Delete, Patch, Req, UseInterceptors, UploadedFile } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { PlayersService } from './players.service';
 import { CloudinaryService } from '../shared/services/cloudinary.service';
@@ -49,7 +49,7 @@ export class PlayersController {
     }
 
     @Delete(':id')
-    remove(@Param('id') id: string) {
-        return this.playersService.remove(id);
+    remove(@Param('id') id: string, @Req() req: { user: { userId: string } }) {
+        return this.playersService.remove(id, req.user.userId);
     }
 }
