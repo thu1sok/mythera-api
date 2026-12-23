@@ -129,6 +129,9 @@ export class Encounter {
   @Prop()
   adventureTitle?: string;
 
+  @Prop()
+  campaignTitle?: string;
+
   /**
    * Lo del máster: la guarida por dentro, sus notas y los tesoros. `select: false` para que no
    * salga NUNCA en lo que se reparte a la mesa: hay que pedirlo aposta (EncountersService.master).

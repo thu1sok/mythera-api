@@ -180,6 +180,7 @@ export class EncountersService implements OnModuleInit {
       title: block.title || 'Encuentro',
       blockId,
       adventureTitle,
+      campaignTitle: campaign.title,
       lair: block.lair ?? null,
       notes: (block.encounterNotes ?? []).map(({ id, text }) => ({ id, text })),
       treasures: await this.gameDays.treasuresOf(block),
