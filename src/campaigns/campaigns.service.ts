@@ -92,6 +92,7 @@ export class CampaignsService {
       .filter((b) => b && (EVENT_BLOCK_TYPES as readonly string[]).includes(b.type))
       .map((b) => ({
         id: b.id && String(b.id).trim() ? String(b.id).trim() : randomUUID(),
+        parentId: typeof b.parentId === 'string' ? b.parentId.trim() : '',
         type: b.type,
         title: typeof b.title === 'string' ? b.title.trim() : '',
         descriptionHtml: typeof b.descriptionHtml === 'string' ? b.descriptionHtml : '',

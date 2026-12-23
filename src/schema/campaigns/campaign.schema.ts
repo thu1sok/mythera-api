@@ -229,6 +229,9 @@ export class EventBlock {
   @Prop({ required: true })
   id: string;
 
+  @Prop({ required: false, default: '' })
+  parentId?: string;
+
   @Prop({ required: true, enum: EVENT_BLOCK_TYPES, default: 'note' })
   type: EventBlockType;
 
