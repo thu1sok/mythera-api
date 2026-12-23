@@ -64,7 +64,7 @@ export class SheetPermissionsService {
     if (await this.puedeEscribirFicha(usuario, ficha, parte)) return;
     throw new ForbiddenException(
       parte === 'ficha'
-        ? 'Esta ficha es de otro jugador: solo la cambia él.'
+        ? 'Esta ficha es de otro jugador: solo la cambia quien la lleva.'
         : 'Solo su jugador, o el máster de su campaña, puede cambiar esto.',
     );
   }
