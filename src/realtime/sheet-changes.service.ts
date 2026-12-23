@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Currency, EquippedItem } from '../schema/wiki/character-sheet.schema';
 
 /**
  * Lo que el máster ha cambiado en la ficha de otro. Va como diferencia, para que la ficha
@@ -10,6 +11,9 @@ export interface SheetChange {
   after?: Record<string, unknown>;
   addedCondition?: string;
   removedCondition?: string;
+  /** Lo que acaba de entrar en el inventario, y en la bolsa (se suma a lo que haya). */
+  receivedItem?: EquippedItem;
+  receivedCoins?: Partial<Currency>;
 }
 
 /**

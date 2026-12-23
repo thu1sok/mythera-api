@@ -3,7 +3,9 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { AuthenticatedUser } from '../auth/active-user';
 import { SheetChange, SheetChangesService } from '../realtime/sheet-changes.service';
-import { CharacterSheet, CharacterSheetDocument } from '../schema/wiki/character-sheet.schema';
+import { randomUUID } from 'crypto';
+import { CompendiumItem } from '../schema/wiki/compendium/compendium-item.schema';
+import { CharacterSheet, CharacterSheetDocument, EquippedItem } from '../schema/wiki/character-sheet.schema';
 import { COMPENDIUM_CATALOGS } from '../schema/wiki/compendium/compendium-mechanics.types';
 import { ParteFicha, SheetPermissionsService } from '../sheet-permissions/sheet-permissions.service';
 import { aplicarVida, EstadoVida, leerVida, ReglasVida } from './hp-order';
@@ -19,6 +21,7 @@ type Usuario = Pick<AuthenticatedUser, 'userId'>;
 export class SheetOrdersService {
   constructor(
     @InjectModel(CharacterSheet.name) private readonly sheets: Model<CharacterSheetDocument>,
+    @InjectModel(CompendiumItem.name) private readonly items: Model<CompendiumItem>,
     private readonly permisos: SheetPermissionsService,
     private readonly cambios: SheetChangesService,
   ) {}
@@ -82,6 +85,27 @@ export class SheetOrdersService {
     }
     if (out.added || out.removed) this.avisar(id, usuario, { addedCondition: out.added, removedCondition: out.removed });
     return out;
+  }
+
+  /**
+   * Recibir un objeto o monedas de oro. Se añade al final: lo que ya lleva no se toca. Si el
+   * objeto no está en el compendio entra suelto, con su nombre, como los que crea el jugador.
+   */
+  async recibir(id: string, usuario: Usuario, que: { itemSlug?: string; name?: string; quantity?: number; notes?: string; po?: number }): Promise<{ item?: EquippedItem; po?: number }> {
+    await this.leerConPermiso(id, usuario, 'objetos');
+    if (que.po) {
+      await this.sheets.updateOne({ _id: id }, { $inc: { 'currency.po': que.po } }).exec();
+      this.avisar(id, usuario, { receivedCoins: { po: que.po } });
+      return { po: que.po };
+    }
+    const delCompendio = que.itemSlug ? await this.items.exists({ slug: que.itemSlug }) : null;
+    const base = { quantity: que.quantity ?? 1, equipped: false, ...(que.notes ? { notes: que.notes } : {}) };
+    const item: EquippedItem = delCompendio
+      ? { itemSlug: que.itemSlug!, ...base }
+      : { itemSlug: `custom-${randomUUID().slice(0, 13)}`, ...base, custom: true, customName: que.name, customCategory: 'GEAR' };
+    await this.sheets.updateOne({ _id: id }, { $push: { equipment: item } } as never).exec();
+    this.avisar(id, usuario, { receivedItem: item });
+    return { item };
   }
 
   /** Suma experiencia. Subir de nivel no: la ficha avisa y lo decide el jugador. */

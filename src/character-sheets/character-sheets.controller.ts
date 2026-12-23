@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import { AuthenticatedUser } from '../auth/active-user';
 import { CharacterSheetsService } from './character-sheets.service';
-import { SheetConditionDto, SheetExperienceDto, SheetHpDto } from './dto';
+import { SheetConditionDto, SheetExperienceDto, SheetHpDto, SheetReceiveDto } from './dto';
 import { SheetOrdersService } from './sheet-orders.service';
 
 type Req = { user: AuthenticatedUser };
@@ -108,6 +108,11 @@ export class CharacterSheetsController {
   @Post(':id/experience')
   async experience(@Param('id') id: string, @Body() dto: SheetExperienceDto, @Req() req: Req) {
     return this.orders.experiencia(id, req.user, dto.amount);
+  }
+
+  @Post(':id/items')
+  async receive(@Param('id') id: string, @Body() dto: SheetReceiveDto, @Req() req: Req) {
+    return this.orders.recibir(id, req.user, dto);
   }
 
   @Delete(':id')

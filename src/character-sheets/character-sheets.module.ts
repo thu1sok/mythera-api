@@ -9,6 +9,7 @@ import {
   CharacterSheetSchema,
 } from '../schema/wiki/character-sheet.schema';
 import { Character, CharacterSchema } from '../schema/wiki/character.schema';
+import { CompendiumItem, CompendiumItemSchema } from '../schema/wiki/compendium/compendium-item.schema';
 import { SharedModule } from '../shared/shared.module';
 
 @Module({
@@ -16,6 +17,7 @@ import { SharedModule } from '../shared/shared.module';
     MongooseModule.forFeature([
       { name: CharacterSheet.name, schema: CharacterSheetSchema },
       { name: Character.name, schema: CharacterSchema },
+      { name: CompendiumItem.name, schema: CompendiumItemSchema },
     ]),
     SharedModule,
   ],
