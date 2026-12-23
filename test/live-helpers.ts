@@ -6,11 +6,12 @@ import { Connection, Types } from 'mongoose';
 import { getConnectionToken } from '@nestjs/mongoose';
 
 /**
- * Base de pruebas: SIEMPRE local y aparte de la de desarrollo. Se borra al acabar.
+ * Base de pruebas: SIEMPRE local y aparte de la de desarrollo. Se borra al acabar. Una por
+ * proceso de jest, para que las suites puedan ir a la vez sin pisarse.
  * Si alguien apunta esto a otro sitio, el test se niega a arrancar.
  */
-export const E2E_URI = process.env.E2E_MONGODB_URI || 'mongodb://127.0.0.1:27017/mythera_e2e';
-if (!/^mongodb:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/mythera_e2e$/.test(E2E_URI)) {
+export const E2E_URI = process.env.E2E_MONGODB_URI || `mongodb://127.0.0.1:27017/mythera_e2e_${process.env.JEST_WORKER_ID ?? '1'}`;
+if (!/^mongodb:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/mythera_e2e(_\w+)?$/.test(E2E_URI)) {
   throw new Error(`Los e2e solo corren contra una base local mythera_e2e, no contra ${E2E_URI}`);
 }
 process.env.MONGODB_URI = E2E_URI;
