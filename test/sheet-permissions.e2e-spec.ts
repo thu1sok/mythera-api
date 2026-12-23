@@ -192,7 +192,7 @@ describe('Quién puede escribir en una ficha (API contra Mongo local mythera_e2e
       expect((await sheet(deAna)).state).toEqual(expect.objectContaining({ hpCurrent: 5, conditions: ['cegado'] }));
       const log = (await call('ana', 'GET', `/game-days/${gameDayId}/log?encounterId=${enc._id}`)).body;
       expect(log.slice(-2).map((e: any) => [e.type, e.participantName, e.data])).toEqual([
-        ['damage', 'Vinicius', { amount: 3, before: 8, after: 5, max: 20 }],
+        ['damage', 'Vinicius', { amount: 3, before: 8, after: 5, max: 20, kind: 'character' }],
         ['condition-added', 'Vinicius', { condition: 'Cegado' }],
       ]);
     });
