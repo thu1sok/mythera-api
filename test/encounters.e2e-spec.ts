@@ -9,6 +9,7 @@ describe('Encuentro en vivo (API + socket, contra Mongo local mythera_e2e)', () 
   let ana: string;
   let bea: string;
   let gameDayId: string;
+  let campaignId: string;
   let encId: string;
   let wolfId: string;
   const sockets: Socket[] = [];
@@ -24,9 +25,9 @@ describe('Encuentro en vivo (API + socket, contra Mongo local mythera_e2e)', () 
     await seedUser(live.db, 'ana');
     await seedUser(live.db, 'bea');
     [dm, ana, bea] = [await login(live.base, 'dm'), await login(live.base, 'ana'), await login(live.base, 'bea')];
-    const campaignId = await seedCampaign(live.db, dmId);
+    campaignId = await seedCampaign(live.db, dmId);
     gameDayId = (await api(live.base, dm, 'POST', `/campaigns/${campaignId}/game-days`, {})).body._id;
-    const papaya = await seedCharacter(live.db, 'Papaya');
+    const papaya = await seedCharacter(live.db, 'Papaya', { campaignId });
     await api(live.base, ana, 'POST', `/game-days/${gameDayId}/join`, { characterId: papaya.characterId });
     await api(live.base, dm, 'POST', `/game-days/${gameDayId}/players`, { name: 'Tuno' });
     // Una criatura de prueba, solo en la base e2e: DES 15 (+2), competente en iniciativa con BC 2 → +4.
@@ -125,7 +126,7 @@ describe('Encuentro en vivo (API + socket, contra Mongo local mythera_e2e)', () 
   });
 
   it('unirse a medias: quien se sienta con el combate en marcha entra en el encuentro, sin iniciativa', async () => {
-    const grog = await seedCharacter(live.db, 'Grog');
+    const grog = await seedCharacter(live.db, 'Grog', { campaignId });
     await api(live.base, bea, 'POST', `/game-days/${gameDayId}/join`, { characterId: grog.characterId });
     const enc = (await get()).encounter;
     const g = enc.participants.find((p: any) => p.name === 'Grog');

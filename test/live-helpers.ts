@@ -78,10 +78,20 @@ export async function seedCampaign(db: Connection, ownerUserId: string, extra: R
   return String(r.insertedId);
 }
 
-export async function seedCharacter(db: Connection, name: string): Promise<{ characterId: string; sheetId: string }> {
-  const c = await db.collection('characters').insertOne({ characterName: name, playerName: 'e2e' });
-  const s = await db.collection('charactersheets').insertOne({ characterId: c.insertedId, build: { level: 1 }, state: { hpCurrent: 10, conditions: [] } });
-  return { characterId: String(c.insertedId), sheetId: String(s.insertedId) };
+/** Un personaje con su jugador y su ficha. Con `campaignId`, además en el grupo de esa campaña. */
+export async function seedCharacter(
+  db: Connection,
+  name: string,
+  opts: { campaignId?: string; userId?: string; withoutPlayer?: boolean; playerId?: string; level?: number; state?: Record<string, unknown> } = {},
+): Promise<{ characterId: string; sheetId: string; playerId: string | null }> {
+  const playerId = opts.withoutPlayer
+    ? null
+    : opts.playerId ?? String((await db.collection('players').insertOne({ name: `Jugador de ${name}`, ...(opts.userId ? { userId: opts.userId } : {}) })).insertedId);
+  const c = await db.collection('characters').insertOne({ characterName: name, playerName: `Jugador de ${name}`, ...(playerId ? { playerId: new Types.ObjectId(playerId) } : {}) });
+  const s = await db.collection('charactersheets').insertOne({ characterId: c.insertedId, completed: true, build: { level: opts.level ?? 1 }, state: opts.state ?? { hpCurrent: 10, conditions: [] }, equipment: [] });
+  const characterId = String(c.insertedId);
+  if (opts.campaignId) await db.collection('campaigns').updateOne({ _id: new Types.ObjectId(opts.campaignId) }, { $addToSet: { playerCharacterIds: characterId } } as never);
+  return { characterId, sheetId: String(s.insertedId), playerId };
 }
 
 export const oid = () => new Types.ObjectId().toHexString();

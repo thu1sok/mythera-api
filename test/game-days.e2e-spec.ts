@@ -53,8 +53,8 @@ describe('Partida del día (API + socket, contra Mongo local mythera_e2e)', () =
   it('unirse: una vez por tarde, con un personaje que no tenga otro; el máster mete a un manual; el otro lo ve en vivo', async () => {
     const { gameDay } = (await api(live.base, ana, 'GET', `/campaigns/${campaignId}/game-days/open`)).body;
     const id = gameDay._id;
-    const papaya = await seedCharacter(live.db, 'Papaya');
-    const grog = await seedCharacter(live.db, 'Grog');
+    const papaya = await seedCharacter(live.db, 'Papaya', { campaignId });
+    const grog = await seedCharacter(live.db, 'Grog', { campaignId });
 
     const dmSock = sock(dmToken);
     await next(dmSock, 'connect');
