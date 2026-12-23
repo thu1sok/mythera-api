@@ -6,6 +6,7 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { randomUUID } from 'crypto';
+import { normalizeLair, normalizeLoose, normalizeNotes } from './encounter-plan';
 import { PartyMovesService } from '../realtime/party-moves.service';
 import {
   AdventureHexCell,
@@ -117,6 +118,9 @@ export class CampaignsService {
                 notes: typeof it.notes === 'string' ? it.notes.trim() : '',
               }))
           : [],
+        lair: b.type === 'encounter' ? normalizeLair(b.lair) : null,
+        encounterNotes: normalizeNotes(b.encounterNotes),
+        looseTreasures: normalizeLoose(b.looseTreasures),
         checkKind:
           b.checkKind === 'save' || b.checkKind === 'ability' ? b.checkKind : 'skill',
         checkTarget: typeof b.checkTarget === 'string' ? b.checkTarget.trim() : '',
