@@ -52,7 +52,8 @@ export class SheetOrdersService {
       const after = aplicarVida(before, delta, reglas);
       const claves = (Object.keys(after) as (keyof EstadoVida)[]).filter((k) => JSON.stringify(after[k]) !== JSON.stringify(before[k]));
       if (claves.length === 0) return { before, after };
-      const igual = Object.fromEntries((Object.keys(after) as (keyof EstadoVida)[]).map((k) => [`state.${k}`, guardado[k] ?? null]));
+      // `$eq` explícito: con `resources: []` a secas, Mongoose filtra por `$in: []`, que no encuentra nada.
+      const igual = Object.fromEntries((Object.keys(after) as (keyof EstadoVida)[]).map((k) => [`state.${k}`, { $eq: guardado[k] ?? null }]));
       const set = Object.fromEntries(claves.map((k) => [`state.${k}`, after[k]]));
       const r = await this.sheets.updateOne({ _id: id, ...igual }, { $set: set }).exec();
       if (r.matchedCount === 1) {

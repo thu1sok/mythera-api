@@ -115,6 +115,16 @@ describe('Quién puede escribir en una ficha (API contra Mongo local mythera_e2e
     expect((await sheet(deAna)).state.experience).toBe(xp + 60);
   });
 
+  it.each([
+    ['sin gastar', []],
+    ['gastados', [{ slug: 'rudo/rudo', used: 1 }, { slug: 'otro/rasgo', used: 2 }]],
+  ])('una ficha guardada entera, con recursos %s, también recibe golpes', async (_n, resources) => {
+    const state = { hpCurrent: 10, hpTemp: 0, resources, conditions: [], exhaustion: 0, deathSaves: { successes: 0, failures: 0 }, stable: false, falls: 0 };
+    expect((await call('ana', 'PATCH', `/character-sheets/${deAna.sheetId}`, { state })).status).toBe(200);
+    expect((await hit('dm', deAna, -2)).status).toBe(201);
+    expect((await sheet(deAna)).state).toEqual(expect.objectContaining({ hpCurrent: 8, resources }));
+  });
+
   it('una ficha cuyo jugador no ha entrado nunca se sigue escribiendo como siempre', async () => {
     expect((await call('bea', 'PATCH', `/character-sheets/${libre.sheetId}`, { state: { hpCurrent: 9 } })).status).toBe(200);
   });
