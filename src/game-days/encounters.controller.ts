@@ -62,12 +62,12 @@ export class EncountersController {
 
   @Post('encounters/:id/participants/:pid/hp')
   hp(@Param('id') id: string, @Param('pid') pid: string, @Body() dto: HpChangeDto, @Req() req: Req) {
-    return this.encounters.changeHp(id, req.user, pid, dto.delta).then((e) => e.toObject());
+    return this.encounters.changeHp(id, req.user, pid, dto.delta, dto.sheet).then((e) => e.toObject());
   }
 
   @Post('encounters/:id/participants/:pid/conditions')
   condition(@Param('id') id: string, @Param('pid') pid: string, @Body() dto: ConditionDto, @Req() req: Req) {
-    return this.encounters.changeCondition(id, req.user, pid, dto.add, dto.remove).then((e) => e.toObject());
+    return this.encounters.changeCondition(id, req.user, pid, dto.add, dto.remove, dto.label).then((e) => e.toObject());
   }
 
   @Post('encounters/:id/end')

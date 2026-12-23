@@ -3,6 +3,8 @@ import { Error as MongooseError } from 'mongoose';
 import { randomUUID } from 'crypto';
 import { AuthenticatedUser } from '../auth/active-user';
 import { CompendiumCreaturesService } from '../compendium-creatures/compendium-creatures.service';
+import { SheetOrdersService } from '../character-sheets/sheet-orders.service';
+import { SheetHpRulesDto } from '../character-sheets/dto';
 import { GameDayDocument, GamePlayer } from '../schema/game-days/game-day.schema';
 import { EncounterDocument, Participant } from '../schema/game-days/encounter.schema';
 import { GameDaysService, LogDraft } from './game-days.service';
@@ -47,6 +49,7 @@ export class EncountersService implements OnModuleInit {
   constructor(
     private readonly gameDays: GameDaysService,
     private readonly creatures: CompendiumCreaturesService,
+    private readonly sheetOrders: SheetOrdersService,
   ) {}
 
   onModuleInit(): void {
@@ -273,16 +276,46 @@ export class EncountersService implements OnModuleInit {
     });
   }
 
-  // --- vida y estados (criaturas y manuales) ----------------------------------------
+  // --- vida y estados ---------------------------------------------------------------
 
   /**
-   * Daño (delta < 0) o curación (delta > 0) desde la fila. Solo criaturas y manuales con PG:
-   * la vida de un personaje es la de su ficha y la lleva su jugador.
+   * La ficha de un personaje del encuentro, para escribir en ella. Aquí solo se comprueba que
+   * el encuentro admite cambios; si este usuario puede tocar esa ficha lo dice puedeEscribirFicha.
    */
-  async changeHp(encounterId: string, user: AuthenticatedUser, participantId: string, delta: number) {
+  private async sheetTarget(encounterId: string, participantId: string): Promise<{ enc: EncounterDocument; p: Participant } | null> {
+    const enc = await this.gameDays.encounterDoc(encounterId);
+    if (!enc) throw new NotFoundException('Encuentro no encontrado');
+    const p = this.participant(enc, participantId);
+    if (p.kind !== 'character') return null;
+    this.gameDays.requireOpen(await this.gameDays.get(enc.gameDayId));
+    if (enc.status !== 'active') throw new ConflictException('El encuentro ya ha terminado.');
+    if (!p.sheetId) throw new BadRequestException('Este personaje no tiene ficha.');
+    return { enc, p };
+  }
+
+  private async logSheet(enc: EncounterDocument, user: AuthenticatedUser, p: Participant, drafts: Pick<LogDraft, 'type' | 'data'>[]): Promise<void> {
+    const encounterId = String(enc._id);
+    await this.gameDays.writeLog(enc.gameDayId, user, drafts.map((d) => ({ ...d, encounterId, participantId: p.id, participantName: p.name })));
+  }
+
+  /**
+   * Daño (delta < 0) o curación (delta > 0) desde la fila. La vida de una criatura o un manual
+   * vive en el encuentro; la de un personaje es la de su ficha, y va allí como orden.
+   */
+  async changeHp(encounterId: string, user: AuthenticatedUser, participantId: string, delta: number, sheetRules?: SheetHpRulesDto) {
+    const target = await this.sheetTarget(encounterId, participantId);
+    if (target) {
+      if (!sheetRules) throw new BadRequestException('Faltan los Puntos de Golpe máximos de la ficha.');
+      const { before, after } = await this.sheetOrders.vida(target.p.sheetId!, user, delta, sheetRules);
+      if (delta !== 0) {
+        await this.logSheet(target.enc, user, target.p, [
+          { type: delta < 0 ? 'damage' : 'healing', data: { amount: Math.abs(delta), before: before.hpCurrent, after: after.hpCurrent, max: sheetRules.hpMax } },
+        ]);
+      }
+      return target.enc;
+    }
     return this.mutate(encounterId, user, { masterOnly: true }, (enc) => {
       const p = this.participant(enc, participantId);
-      if (p.kind === 'character') throw new ForbiddenException('La vida de un personaje la lleva su jugador en su ficha.');
       if (p.hpCurrent === null || p.hpMax === null) throw new BadRequestException('Este participante no tiene Puntos de Golpe.');
       if (delta === 0) return [];
       const before = p.hpCurrent;
@@ -293,10 +326,19 @@ export class EncountersService implements OnModuleInit {
     });
   }
 
-  async changeCondition(encounterId: string, user: AuthenticatedUser, participantId: string, add?: string, remove?: string) {
+  /** En un personaje `add` y `remove` son slugs, como los guarda su ficha; en el resto, el nombre. `label` es para el registro. */
+  async changeCondition(encounterId: string, user: AuthenticatedUser, participantId: string, add?: string, remove?: string, label?: string) {
+    const target = await this.sheetTarget(encounterId, participantId);
+    if (target) {
+      const { added, removed } = await this.sheetOrders.estados(target.p.sheetId!, user, add?.trim(), remove?.trim());
+      const drafts: Pick<LogDraft, 'type' | 'data'>[] = [];
+      if (added) drafts.push({ type: 'condition-added', data: { condition: label || added } });
+      if (removed) drafts.push({ type: 'condition-removed', data: { condition: label || removed } });
+      await this.logSheet(target.enc, user, target.p, drafts);
+      return target.enc;
+    }
     return this.mutate(encounterId, user, { masterOnly: true }, (enc) => {
       const p = this.participant(enc, participantId);
-      if (p.kind === 'character') throw new ForbiddenException('Los estados de un personaje los lleva su jugador en su ficha.');
       const drafts: LogDraft[] = [];
       const a = add?.trim();
       const r = remove?.trim();

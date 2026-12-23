@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsMongoId, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { SheetHpRulesDto } from '../character-sheets/dto';
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsMongoId, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 
 export class OpenGameDayDto {
   @IsOptional() @IsString() @MaxLength(120)
@@ -83,6 +84,10 @@ export class HpChangeDto {
   /** Negativo, daño; positivo, curación. */
   @Type(() => Number) @IsInt() @Min(-9999) @Max(9999)
   delta!: number;
+
+  /** Solo si es un personaje: lo que hay que saber de su ficha, que calcula el front. */
+  @IsOptional() @ValidateNested() @Type(() => SheetHpRulesDto)
+  sheet?: SheetHpRulesDto;
 }
 
 export class ConditionDto {
@@ -91,6 +96,10 @@ export class ConditionDto {
 
   @IsOptional() @IsString() @MaxLength(60)
   remove?: string;
+
+  /** El nombre del estado, para el registro, cuando lo que va es el slug (personajes). */
+  @IsOptional() @IsString() @MaxLength(60)
+  label?: string;
 }
 
 export class EndEncounterDto {

@@ -11,6 +11,7 @@ import { Encounter, EncounterDocument } from '../schema/game-days/encounter.sche
 import { GameChatMessage, GameLogEntry, GameLogType } from '../schema/game-days/game-log.schema';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SheetChangesService } from '../realtime/sheet-changes.service';
+import { SheetPermissionsService } from '../sheet-permissions/sheet-permissions.service';
 import { PartyMovesService } from '../realtime/party-moves.service';
 
 export const displayName = (u: AuthenticatedUser) => u.displayName || u.username;
@@ -43,6 +44,7 @@ export class GameDaysService implements OnModuleInit {
     private readonly realtime: RealtimeService,
     private readonly sheetChanges: SheetChangesService,
     private readonly partyMoves: PartyMovesService,
+    private readonly permisos: SheetPermissionsService,
   ) {}
 
   /**
@@ -53,9 +55,9 @@ export class GameDaysService implements OnModuleInit {
     await this.gameDays.updateMany({ status: 'open', 'players.connected': true }, { $set: { 'players.$[p].connected': false } }, { arrayFilters: [{ 'p.connected': true }] }).exec();
     this.realtime.setPresenceListener({ onPresence: (g, u, c) => this.setPresence(g, u, c) });
     // La vida de los personajes en vivo: cuando un jugador guarda su ficha, avisa a su mesa.
-    this.sheetChanges.subscribe(async (sheetId) => {
+    this.sheetChanges.subscribe(async (sheetId, change) => {
       const open = await this.gameDays.find({ status: 'open', 'players.sheetId': sheetId }, { _id: 1 }).lean().exec();
-      for (const gd of open) this.realtime.toGameDay(String(gd._id), 'sheet:changed', { sheetId });
+      for (const gd of open) this.realtime.toGameDay(String(gd._id), 'sheet:changed', { sheetId, ...(change ? { change } : {}) });
     });
     // El máster mueve al grupo desde su campaña: la mesa lo ve en el mapa.
     this.partyMoves.subscribe(async (campaignId) => {
@@ -167,7 +169,19 @@ export class GameDaysService implements OnModuleInit {
     return gd.toObject();
   }
 
-  /** Unirse con un personaje. Una vez por tarde: repetirlo devuelve lo que ya había. */
+  /** Con qué personajes puede sentarse quien pregunta (ver SheetPermissionsService.elegibles). */
+  async joinOptions(id: string, user: AuthenticatedUser) {
+    const gd = await this.get(id);
+    const { linked, options } = await this.permisos.elegibles(user, gd.campaignId);
+    const conFicha = await this.sheets.find({ completed: true, characterId: { $in: options.map((o) => new Types.ObjectId(o.characterId)) } }, { characterId: 1 }).lean().exec();
+    const listas = new Set(conFicha.map((s) => String(s.characterId)));
+    return { linked, options: options.filter((o) => listas.has(o.characterId)) };
+  }
+
+  /**
+   * Unirse con un personaje. Una vez por tarde: repetirlo devuelve lo que ya había. Quien
+   * todavía no es ningún jugador lo queda siendo al elegir, y ya no se le vuelve a preguntar.
+   */
   async join(id: string, user: AuthenticatedUser, characterId: string) {
     const gd = await this.get(id);
     this.requireOpen(gd);
@@ -179,6 +193,7 @@ export class GameDaysService implements OnModuleInit {
     if (gd.players.some((p) => p.characterId === characterId)) throw new ConflictException('Ese personaje ya está en la mesa con otro jugador.');
     const character = await this.characters.findById(characterId, { characterName: 1, imageUrl: 1 }).lean().exec();
     if (!character) throw new NotFoundException('Personaje no encontrado');
+    await this.permisos.reclamar(user, characterId, gd.campaignId);
     const sheet = await this.sheets.findOne({ characterId: new Types.ObjectId(characterId) }, { _id: 1 }).lean().exec();
     const player: GamePlayer = {
       id: randomUUID(),

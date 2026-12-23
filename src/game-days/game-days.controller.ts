@@ -7,8 +7,9 @@ import { EncountersService } from './encounters.service';
 type Req = { user: AuthenticatedUser };
 
 /**
- * Permisos de esta tanda: cualquiera con sesión ve y se une a cualquier partida (temporal,
- * anotado en PENDIENTE). Lo único que se comprueba es que el máster sea el dueño de la campaña.
+ * Cualquiera con sesión ve las partidas; se sienta quien tiene (o elige) un personaje de la
+ * campaña. El máster es el dueño de la campaña. Las fichas tienen su propia regla:
+ * SheetPermissionsService.puedeEscribirFicha.
  */
 @Controller()
 export class GameDaysController {
@@ -41,6 +42,11 @@ export class GameDaysController {
   @Get('game-days/:id/state')
   state(@Param('id') id: string) {
     return this.gameDays.state(id);
+  }
+
+  @Get('game-days/:id/join-options')
+  joinOptions(@Param('id') id: string, @Req() req: Req) {
+    return this.gameDays.joinOptions(id, req.user);
   }
 
   @Post('game-days/:id/join')
