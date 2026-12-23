@@ -113,6 +113,7 @@ describe('Salas: abrir un encuentro preparado, tesoros y desvincular (Mongo loca
     const r = await open();
     expect([r.body.encounterId, r.body.gameDayId]).toEqual([enc, gd]);
     expect((await state()).encounter.participants).toHaveLength(5);
+    for (const who of ['ana', 'otrodm']) expect((await open(who)).status).toBe(403);
   });
 
   it('a la mesa no le llega nada de lo del máster, ni por la API ni por el socket', async () => {
@@ -273,5 +274,16 @@ describe('Salas: abrir un encuentro preparado, tesoros y desvincular (Mongo loca
       expect((await call('bea', 'POST', `/game-days/${gd}/join`, { characterId: papaya.characterId })).status).toBe(201);
       expect((await person('Papaya')).userId).toBe(id.bea);
     });
+  });
+
+  it('terminado y abierto otra vez: encuentro nuevo, mismos asientos y nadie más puede abrirlo', async () => {
+    await call('dm', 'POST', `/encounters/${enc}/end`, {});
+    expect((await open('otrodm')).status).toBe(403);
+    const r = await open();
+    expect([r.status, r.body.gameDayId]).toEqual([201, gd]);
+    expect(r.body.encounterId).not.toBe(enc);
+    const s = await state();
+    expect(s.gameDay.players).toHaveLength(2);
+    expect(s.encounter.participants).toHaveLength(5);
   });
 });
