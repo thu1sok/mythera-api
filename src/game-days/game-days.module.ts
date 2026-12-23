@@ -6,6 +6,7 @@ import { CharacterSheet, CharacterSheetSchema } from '../schema/wiki/character-s
 import { GameDay, GameDaySchema } from '../schema/game-days/game-day.schema';
 import { Encounter, EncounterSchema } from '../schema/game-days/encounter.schema';
 import { GameChatMessage, GameChatMessageSchema, GameLogEntry, GameLogEntrySchema } from '../schema/game-days/game-log.schema';
+import { CompendiumItem, CompendiumItemSchema } from '../schema/wiki/compendium/compendium-item.schema';
 import { GameDaysController } from './game-days.controller';
 import { GameDaysService } from './game-days.service';
 import { EncountersService } from './encounters.service';
@@ -22,6 +23,7 @@ import { CompendiumCreaturesModule } from '../compendium-creatures/compendium-cr
       { name: GameChatMessage.name, schema: GameChatMessageSchema },
       { name: Campaign.name, schema: CampaignSchema },
       { name: Character.name, schema: CharacterSchema },
+      { name: CompendiumItem.name, schema: CompendiumItemSchema },
       { name: CharacterSheet.name, schema: CharacterSheetSchema },
     ]),
     CompendiumCreaturesModule,

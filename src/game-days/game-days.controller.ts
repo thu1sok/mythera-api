@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Query, Req } from '@nestjs/common';
 import { AuthenticatedUser } from '../auth/active-user';
 import { AddManualPlayerDto, ChatMessageDto, JoinGameDayDto, NoteDto, OpenGameDayDto } from './dto';
 import { GameDaysService } from './game-days.service';
@@ -37,6 +37,18 @@ export class GameDaysController {
   @Post('campaigns/:campaignId/game-days')
   open(@Param('campaignId') campaignId: string, @Body() dto: OpenGameDayDto, @Req() req: Req) {
     return this.gameDays.open(campaignId, req.user, dto.title, dto.date);
+  }
+
+  /** Qué cuenta lleva a cada personaje del grupo. Solo su máster. */
+  @Get('campaigns/:campaignId/links')
+  links(@Param('campaignId') campaignId: string, @Req() req: Req) {
+    return this.gameDays.links(campaignId, req.user);
+  }
+
+  /** Desvincular: alguien eligió el personaje que no era. */
+  @Delete('campaigns/:campaignId/links/:characterId')
+  unlink(@Param('campaignId') campaignId: string, @Param('characterId') characterId: string, @Req() req: Req) {
+    return this.gameDays.unlink(campaignId, characterId, req.user);
   }
 
   @Get('game-days/:id/state')

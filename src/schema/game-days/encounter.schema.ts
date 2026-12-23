@@ -1,10 +1,12 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { EncounterNote, EncounterNoteSchema, LairPlan, LairPlanSchema } from '../campaigns/campaign.schema';
 import { HydratedDocument } from 'mongoose';
 
-export const PARTICIPANT_KINDS = ['character', 'creature', 'manual'] as const;
+export const PARTICIPANT_KINDS = ['character', 'creature', 'manual', 'lair'] as const;
 /**
  * `character`: un personaje con ficha; su vida es la de la ficha y aquí no se toca.
  * `creature`: del bestiario; vive en el encuentro.
+ * `lair`: la guarida; ni vida, ni CA, ni tirada: actúa en su iniciativa fija.
  * `manual`: un nombre y una iniciativa (papel, alguien sin conectar); vive en el encuentro, si la tiene.
  */
 export type ParticipantKind = (typeof PARTICIPANT_KINDS)[number];
@@ -69,10 +71,44 @@ export class Participant {
   @Prop({ type: [String], default: [] })
   conditions!: string[];
 
+  /** Solo la guarida: cuándo actúa (ver LairRule). Lo que hace está en `Encounter.lair`, que es del máster. */
+  @Prop({ type: Object })
+  lair?: { initiative: number; fromRound?: number | null; laterInitiative?: number | null };
+
   @Prop({ required: true })
   addedAt!: Date;
 }
 export const ParticipantSchema = SchemaFactory.createForClass(Participant);
+
+/** Un tesoro del encuentro, y lo que queda de él por dar. Las monedas de oro son un tesoro más. */
+@Schema({ _id: false })
+export class EncounterTreasure {
+  @Prop({ required: true })
+  id!: string;
+
+  @Prop({ required: true, enum: ['item', 'gold'] })
+  kind!: 'item' | 'gold';
+
+  @Prop({ required: true })
+  name!: string;
+
+  /** Ausente = no está en el compendio: se da como objeto suelto. */
+  @Prop()
+  itemSlug?: string;
+
+  @Prop({ required: true })
+  quantity!: number;
+
+  @Prop({ required: true })
+  left!: number;
+
+  @Prop({ default: '' })
+  notes!: string;
+
+  @Prop({ type: [Object], default: [] })
+  given!: { name: string; quantity: number; at: Date }[];
+}
+export const EncounterTreasureSchema = SchemaFactory.createForClass(EncounterTreasure);
 
 /** Un combate dentro de una partida del día. */
 @Schema({ collection: 'encounters', timestamps: true, optimisticConcurrency: true })
@@ -85,6 +121,26 @@ export class Encounter {
 
   @Prop({ default: '', trim: true })
   title!: string;
+
+  /** El bloque de la aventura del que sale. Ausente = improvisado en la partida. */
+  @Prop({ index: true })
+  blockId?: string;
+
+  @Prop()
+  adventureTitle?: string;
+
+  /**
+   * Lo del máster: la guarida por dentro, sus notas y los tesoros. `select: false` para que no
+   * salga NUNCA en lo que se reparte a la mesa: hay que pedirlo aposta (EncountersService.master).
+   */
+  @Prop({ type: LairPlanSchema, default: null, select: false })
+  lair?: LairPlan | null;
+
+  @Prop({ type: [EncounterNoteSchema], default: [], select: false })
+  notes?: EncounterNote[];
+
+  @Prop({ type: [EncounterTreasureSchema], default: [], select: false })
+  treasures?: EncounterTreasure[];
 
   @Prop({ required: true, enum: ENCOUNTER_STATUSES, default: 'active' })
   status!: EncounterStatus;
@@ -112,6 +168,10 @@ export class Encounter {
 
   @Prop({ required: true })
   startedAt!: Date;
+
+  /** Cuándo empezó la ronda 1: de aquí sale el reloj. */
+  @Prop()
+  combatStartedAt?: Date;
 
   @Prop()
   endedAt?: Date;

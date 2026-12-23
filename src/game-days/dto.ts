@@ -102,6 +102,21 @@ export class ConditionDto {
   label?: string;
 }
 
+export class OpenRoomDto {
+  /** El bloque de encuentro de la aventura. */
+  @IsString() @MinLength(1) @MaxLength(100)
+  blockId!: string;
+}
+
+export class GiveTreasureDto {
+  @IsString()
+  participantId!: string;
+
+  /** Sin ella, todo lo que quede. */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000000)
+  quantity?: number;
+}
+
 export class EndEncounterDto {
   @IsOptional() @IsString() @MaxLength(300)
   summary?: string;

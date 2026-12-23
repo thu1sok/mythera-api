@@ -6,3 +6,6 @@ export const gameDayRoom = (gameDayId: string) => `game-day:${gameDayId}`;
  * de que se ha abierto (o cerrado) una partida. No viaja nada más por aquí.
  */
 export const campaignRoom = (campaignId: string) => `campaign:${campaignId}`;
+
+/** Cada cuenta, con todas sus pestañas: para avisos que son solo para alguien. */
+export const userRoom = (userId: string) => `user:${userId}`;

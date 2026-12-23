@@ -3,6 +3,16 @@ import { Document } from 'mongoose';
 
 export type PlayerDocument = Player & Document;
 
+export interface PlayerUnlink {
+    userId: string;
+    userName: string;
+    characterId: string;
+    campaignId: string;
+    byUserId: string;
+    byName: string;
+    at: Date;
+}
+
 @Schema()
 export class Player {
     @Prop({ required: true })
@@ -21,6 +31,14 @@ export class Player {
      */
     @Prop()
     userId?: string;
+
+    /** La campaña en la que se unió la cuenta: solo su máster puede deshacerlo. */
+    @Prop()
+    linkedInCampaignId?: string;
+
+    /** Quién ha desvinculado a quién, y cuándo. Solo se añade. */
+    @Prop({ type: [Object], default: undefined, select: false })
+    unlinks?: PlayerUnlink[];
 }
 
 export const PlayerSchema = SchemaFactory.createForClass(Player);

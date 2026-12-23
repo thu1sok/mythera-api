@@ -3,11 +3,12 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { randomUUID } from 'crypto';
 import { AuthenticatedUser } from '../auth/active-user';
-import { Campaign } from '../schema/campaigns/campaign.schema';
+import { CompendiumItem } from '../schema/wiki/compendium/compendium-item.schema';
+import { Campaign, EventBlock } from '../schema/campaigns/campaign.schema';
 import { Character } from '../schema/wiki/character.schema';
 import { CharacterSheet } from '../schema/wiki/character-sheet.schema';
 import { GameDay, GameDayDocument, GamePlayer } from '../schema/game-days/game-day.schema';
-import { Encounter, EncounterDocument } from '../schema/game-days/encounter.schema';
+import { Encounter, EncounterDocument, EncounterTreasure } from '../schema/game-days/encounter.schema';
 import { GameChatMessage, GameLogEntry, GameLogType } from '../schema/game-days/game-log.schema';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SheetChangesService } from '../realtime/sheet-changes.service';
@@ -41,6 +42,7 @@ export class GameDaysService implements OnModuleInit {
     @InjectModel(Campaign.name) private readonly campaigns: Model<Campaign>,
     @InjectModel(Character.name) private readonly characters: Model<Character>,
     @InjectModel(CharacterSheet.name) private readonly sheets: Model<CharacterSheet>,
+    @InjectModel(CompendiumItem.name) private readonly items: Model<CompendiumItem>,
     private readonly realtime: RealtimeService,
     private readonly sheetChanges: SheetChangesService,
     private readonly partyMoves: PartyMovesService,
@@ -190,10 +192,12 @@ export class GameDaysService implements OnModuleInit {
       if (mine.characterId === characterId) return gd.toObject();
       throw new ConflictException(`Ya estás en la partida con ${mine.name}.`);
     }
-    if (gd.players.some((p) => p.characterId === characterId)) throw new ConflictException('Ese personaje ya está en la mesa con otro jugador.');
+    const seat = gd.players.find((p) => p.characterId === characterId);
+    if (seat?.userId) throw new ConflictException('Ese personaje ya está en la mesa con otro jugador.');
     const character = await this.characters.findById(characterId, { characterName: 1, imageUrl: 1 }).lean().exec();
     if (!character) throw new NotFoundException('Personaje no encontrado');
     await this.permisos.reclamar(user, characterId, gd.campaignId);
+    if (seat) return this.takeSeat(gd, user, characterId);
     const sheet = await this.sheets.findOne({ characterId: new Types.ObjectId(characterId) }, { _id: 1 }).lean().exec();
     const player: GamePlayer = {
       id: randomUUID(),
@@ -208,6 +212,123 @@ export class GameDaysService implements OnModuleInit {
       joinedAt: new Date(),
     };
     return this.addPlayer(gd, user, player);
+  }
+
+  /** El personaje ya estaba en la mesa desde que se abrió la sala: solo falta decir de quién es. */
+  private async takeSeat(gd: GameDayDocument, user: AuthenticatedUser, characterId: string) {
+    const id = String(gd._id);
+    const connected = await this.realtime.isUserInGameDay(id, user.userId);
+    const updated = await this.gameDays.findOneAndUpdate(
+      { _id: id, status: 'open', players: { $elemMatch: { characterId, userId: { $in: [null, ''] } } } },
+      { $set: { 'players.$.userId': user.userId, 'players.$.userName': displayName(user), 'players.$.connected': connected } },
+      { new: true },
+    ).exec();
+    if (!updated) throw new ConflictException('Ese personaje ya está en la mesa con otro jugador.');
+    await this.setParticipantUser(gd.activeEncounterId, characterId, user.userId);
+    const seat = updated.players.find((p) => p.characterId === characterId);
+    await this.writeLog(id, user, [{ type: 'player-joined', participantName: seat?.name, data: { kind: 'user', characterId, userName: displayName(user) } }]);
+    await this.broadcast(id);
+    this.realtime.toCampaign(gd.campaignId, 'campaign:game-day', { campaignId: gd.campaignId, gameDayId: id, status: 'open', title: gd.title });
+    return updated.toObject();
+  }
+
+  /** `__v`: el encuentro se guarda con control de versión, y un cambio a medias tiene que enterarse de este. */
+  private async setParticipantUser(encounterId: string | null, characterId: string, userId: string | null): Promise<void> {
+    if (!encounterId) return;
+    const change = userId ? { $set: { 'participants.$[p].userId': userId } } : { $unset: { 'participants.$[p].userId': 1 } };
+    await this.encounters.updateOne({ _id: encounterId, 'participants.characterId': characterId }, { ...change, $inc: { __v: 1 } }, { arrayFilters: [{ 'p.characterId': characterId }] }).exec();
+  }
+
+  // --- abrir la sala de un encuentro -------------------------------------------------
+
+  async campaignOfMaster(campaignId: string, user: AuthenticatedUser) {
+    const campaign = Types.ObjectId.isValid(campaignId) ? await this.campaigns.findById(campaignId, { ownerUserId: 1, title: 1, playerCharacterIds: 1, adventures: 1 }).lean().exec() : null;
+    if (!campaign) throw new NotFoundException('Campaña no encontrada');
+    if (campaign.ownerUserId !== user.userId) throw new ForbiddenException('Solo el máster de la campaña puede hacer esto.');
+    return campaign;
+  }
+
+  /** Sienta a los personajes del grupo que falten, con o sin cuenta y estén o no conectados. */
+  async seatParty(gameDayId: string, characterIds: string[]): Promise<GameDayDocument> {
+    const ids = characterIds.filter((x) => Types.ObjectId.isValid(x));
+    const [characters, sheets] = await Promise.all([
+      this.characters.find({ _id: { $in: ids } }, { characterName: 1, imageUrl: 1 }).lean().exec(),
+      this.sheets.find({ completed: true, characterId: { $in: ids.map((x) => new Types.ObjectId(x)) } }, { characterId: 1 }).lean().exec(),
+    ]);
+    const names = new Map(characters.map((c) => [String(c._id), c]));
+    const sheetOf = new Map(sheets.map((s) => [String(s.characterId), String(s._id)]));
+    for (const characterId of ids) {
+      const c = names.get(characterId);
+      if (!c) continue;
+      const userId = (await this.permisos.duenoDe(characterId)) ?? undefined;
+      const player: GamePlayer = {
+        id: randomUUID(),
+        kind: 'user',
+        name: c.characterName || 'Personaje',
+        ...(userId ? { userId } : {}),
+        characterId,
+        sheetId: sheetOf.get(characterId),
+        imageUrl: (c as { imageUrl?: string }).imageUrl || undefined,
+        connected: userId ? await this.realtime.isUserInGameDay(gameDayId, userId) : false,
+        joinedAt: new Date(),
+      };
+      await this.gameDays.updateOne({ _id: gameDayId, status: 'open', 'players.characterId': { $ne: characterId } }, { $push: { players: player } }).exec();
+    }
+    return this.get(gameDayId);
+  }
+
+  /** Los tesoros de un bloque, con el nombre que tienen en el compendio. */
+  async treasuresOf(block: Pick<EventBlock, 'goldAmount' | 'treasureItems' | 'looseTreasures'>): Promise<EncounterTreasure[]> {
+    const refs = block.treasureItems ?? [];
+    const items = await this.items.find({ $or: [{ _id: { $in: refs.map((r) => r.itemId).filter((x) => Types.ObjectId.isValid(x)) } }, { slug: { $in: refs.map((r) => r.itemSlug || r.itemId) } }] }, { name: 1, slug: 1 }).lean().exec();
+    const rows: Omit<EncounterTreasure, 'id' | 'left' | 'given'>[] = refs.map((r) => {
+      const item = items.find((i) => String(i._id) === r.itemId) ?? items.find((i) => i.slug === (r.itemSlug || r.itemId));
+      return { kind: 'item', name: item?.name ?? r.itemSlug ?? r.itemId, itemSlug: item?.slug, quantity: r.quantity, notes: r.notes ?? '' };
+    });
+    for (const t of block.looseTreasures ?? []) rows.push({ kind: 'item', name: t.name, quantity: t.quantity, notes: t.notes ?? '' });
+    if (block.goldAmount) rows.push({ kind: 'gold', name: 'Piezas de oro', quantity: block.goldAmount, notes: '' });
+    return rows.map((r) => ({ ...r, id: randomUUID(), left: r.quantity, given: [] }));
+  }
+
+  /** A los jugadores de la sala, allí donde estén; y a quien mire la campaña, que hay partida. */
+  announceRoom(gd: GameDayDocument, encounterId: string, title: string, campaignTitle: string): void {
+    const gameDayId = String(gd._id);
+    const users = new Set(gd.players.flatMap((p) => (p.userId && p.userId !== gd.ownerUserId ? [p.userId] : [])));
+    for (const u of users) this.realtime.toUser(u, 'encounter:room-opened', { gameDayId, encounterId, title, campaignTitle });
+    this.realtime.toCampaign(gd.campaignId, 'campaign:game-day', { campaignId: gd.campaignId, gameDayId, status: 'open', title: gd.title });
+  }
+
+  /** Algo de lo del máster ha cambiado. No dice qué: sus otras pestañas lo vuelven a pedir. */
+  masterChanged(gameDayId: string, encounterId: string): void {
+    this.realtime.toGameDay(gameDayId, 'encounter:master-changed', { encounterId });
+  }
+
+  /** De estas fichas, las que están a 0 (o muertas por Agotamiento). Sin vida guardada, está entera. */
+  async sheetsDown(sheetIds: string[]): Promise<Set<string>> {
+    const down = await this.sheets.find({ _id: { $in: sheetIds }, $or: [{ 'state.hpCurrent': { $lte: 0 } }, { 'state.exhaustion': { $gte: 6 } }] }, { _id: 1 }).lean().exec();
+    return new Set(down.map((s) => String(s._id)));
+  }
+
+  // --- cuentas unidas a personajes ---------------------------------------------------
+
+  links(campaignId: string, user: AuthenticatedUser) {
+    return this.permisos.vinculos(user, campaignId);
+  }
+
+  /** Deshacer un «¿qué personaje eres?» equivocado: suelta la cuenta y la levanta de las mesas abiertas. */
+  async unlink(campaignId: string, characterId: string, user: AuthenticatedUser) {
+    const { userId, userName, playerCharacterIds } = await this.permisos.desvincular(user, characterId, campaignId);
+    const open = await this.gameDays.find({ status: 'open', players: { $elemMatch: { userId, characterId: { $in: playerCharacterIds } } } }).exec();
+    for (const gd of open) {
+      const seats = gd.players.filter((p) => p.userId === userId && p.characterId && playerCharacterIds.includes(p.characterId));
+      for (const seat of seats) {
+        await this.gameDays.updateOne({ _id: gd._id }, { $unset: { 'players.$[p].userId': 1, 'players.$[p].userName': 1 }, $set: { 'players.$[p].connected': false } }, { arrayFilters: [{ 'p.id': seat.id }] }).exec();
+        await this.setParticipantUser(gd.activeEncounterId, seat.characterId!, null);
+      }
+      await this.writeLog(String(gd._id), user, [{ type: 'player-unlinked', participantName: seats.map((s) => s.name).join(', '), data: { userName, characterId } }]);
+      await this.broadcast(String(gd._id));
+    }
+    return this.links(campaignId, user);
   }
 
   /** El máster mete a alguien que no está conectado: un nombre suelto. */

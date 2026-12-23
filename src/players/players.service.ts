@@ -94,7 +94,7 @@ export class PlayersService {
         // Borrar un jugador con cuenta dejaría sus fichas sin dueño, abiertas a cualquiera.
         const player = await this.playerModel.findById(id, { userId: 1 }).lean().exec();
         if (player?.userId && player.userId !== userId) {
-            throw new ForbiddenException('Ese jugador tiene cuenta: solo puede borrarlo él.');
+            throw new ForbiddenException('Ese jugador tiene cuenta: solo puede borrarlo quien la lleva.');
         }
         return this.playerModel.findByIdAndDelete(id).exec();
     }

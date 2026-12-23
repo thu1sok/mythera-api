@@ -13,7 +13,7 @@ import { Server, Socket } from 'socket.io';
 import { Types } from 'mongoose';
 import { SocketAuthService } from '../auth/socket-auth.service';
 import { AuthenticatedUser } from '../auth/active-user';
-import { campaignRoom, gameDayRoom } from './realtime.rooms';
+import { campaignRoom, gameDayRoom, userRoom } from './realtime.rooms';
 import { RealtimeService } from './realtime.service';
 
 export type AuthedSocket = Socket & { data: { user?: AuthedUserData; gameDayIds?: Set<string> } };
@@ -58,6 +58,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
   }
 
   handleConnection(client: AuthedSocket): void {
+    if (client.data.user) void client.join(userRoom(client.data.user.userId));
     this.logger.debug(`conectado ${client.data.user?.username ?? '?'} (${client.id})`);
   }
 

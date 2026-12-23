@@ -1,6 +1,6 @@
-import { Body, Controller, Delete, Param, Post, Put, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Req } from '@nestjs/common';
 import { AuthenticatedUser } from '../auth/active-user';
-import { AddCreaturesDto, AddManualParticipantDto, ConditionDto, EndEncounterDto, HpChangeDto, SetInitiativeDto, SetOrderDto, StartEncounterDto } from './dto';
+import { AddCreaturesDto, AddManualParticipantDto, ConditionDto, EndEncounterDto, GiveTreasureDto, HpChangeDto, NoteDto, OpenRoomDto, SetInitiativeDto, SetOrderDto, StartEncounterDto } from './dto';
 import { EncountersService } from './encounters.service';
 
 type Req = { user: AuthenticatedUser };
@@ -13,6 +13,38 @@ export class EncountersController {
   @Post('game-days/:id/encounters')
   start(@Param('id') id: string, @Body() dto: StartEncounterDto, @Req() req: Req) {
     return this.encounters.start(id, req.user, dto.title);
+  }
+
+  /** «Abrir sala» de un encuentro preparado en una aventura. */
+  @Post('campaigns/:campaignId/encounters/open')
+  openRoom(@Param('campaignId') campaignId: string, @Body() dto: OpenRoomDto, @Req() req: Req) {
+    return this.encounters.openRoom(campaignId, dto.blockId, req.user);
+  }
+
+  /** La guarida por dentro, las notas y los tesoros. Solo el máster: a la mesa nunca le llegan. */
+  @Get('encounters/:id/master')
+  master(@Param('id') id: string, @Req() req: Req) {
+    return this.encounters.master(id, req.user);
+  }
+
+  @Post('encounters/:id/notes')
+  addNote(@Param('id') id: string, @Body() dto: NoteDto, @Req() req: Req) {
+    return this.encounters.addNote(id, req.user, dto.text);
+  }
+
+  @Delete('encounters/:id/notes/:noteId')
+  removeNote(@Param('id') id: string, @Param('noteId') noteId: string, @Req() req: Req) {
+    return this.encounters.removeNote(id, req.user, noteId);
+  }
+
+  @Post('encounters/:id/treasures/:tid/give')
+  give(@Param('id') id: string, @Param('tid') tid: string, @Body() dto: GiveTreasureDto, @Req() req: Req) {
+    return this.encounters.giveTreasure(id, req.user, tid, dto.participantId, dto.quantity);
+  }
+
+  @Post('encounters/:id/restart')
+  restart(@Param('id') id: string, @Req() req: Req) {
+    return this.encounters.restart(id, req.user).then((e) => e.toObject());
   }
 
   @Post('encounters/:id/initiative')
