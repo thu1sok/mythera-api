@@ -12,7 +12,7 @@ export class CharactersService {
     constructor(
         @InjectModel(Character.name) private characterModel: Model<CharacterDocument>,
         @InjectModel(Faction.name) private factionModel: Model<FactionDocument>,
-        private readonly permisos: SheetPermissionsService
+        private readonly permissions: SheetPermissionsService
     ) {}
 
     async create(createCharacterDto: CreateCharacterDto): Promise<Character> {
@@ -53,15 +53,15 @@ export class CharactersService {
         return character;
     }
 
-    async update(id: string, updateCharacterDto: UpdateCharacterDto, usuario: { userId: string }): Promise<Character> {
+    async update(id: string, updateCharacterDto: UpdateCharacterDto, user: { userId: string }): Promise<Character> {
         const oldCharacter = await this.characterModel.findById(id).exec();
 
         // El jugador del personaje decide de quién es su ficha: cambiarlo es escribir en ella.
         // (Y nada de operadores en el cuerpo, que un `$set` se saltaría esta comprobación.)
         for (const k of Object.keys(updateCharacterDto)) if (k.startsWith('$') || k.includes('.')) delete updateCharacterDto[k];
-        const nuevoJugador = (updateCharacterDto as { playerId?: unknown }).playerId;
-        if (oldCharacter && nuevoJugador !== undefined && String(nuevoJugador ?? '') !== String(oldCharacter.playerId ?? '')) {
-            await this.permisos.exigirEscritura(usuario, { characterId: id });
+        const newPlayerId = (updateCharacterDto as { playerId?: unknown }).playerId;
+        if (oldCharacter && newPlayerId !== undefined && String(newPlayerId ?? '') !== String(oldCharacter.playerId ?? '')) {
+            await this.permissions.requireWrite(user, { characterId: id });
         }
         
         const existingCharacter = await this.characterModel
@@ -101,8 +101,8 @@ export class CharactersService {
         return existingCharacter;
     }
 
-    async remove(id: string, usuario: { userId: string }): Promise<Character> {
-        await this.permisos.exigirEscritura(usuario, { characterId: id });
+    async remove(id: string, user: { userId: string }): Promise<Character> {
+        await this.permissions.requireWrite(user, { characterId: id });
         const deletedCharacter = await this.characterModel.findByIdAndDelete(id).exec();
         if (!deletedCharacter) {
             throw new NotFoundException(`Character #${id} not found`);

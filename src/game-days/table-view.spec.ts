@@ -1,38 +1,38 @@
 import { Encounter, Participant } from '../schema/game-days/encounter.schema';
 import { encounterForMaster, encounterForTable, logEntryForTable, participantForTable } from './table-view';
 
-const lobo: Participant = {
+const wolf: Participant = {
   id: 'l', kind: 'creature', name: 'Lobo', initiative: 12, initiativeMethod: 'auto', dexMod: 2, creatureId: 'cr1',
   armorClass: 13, hpCurrent: 7, hpMax: 11, conditions: ['Cegado'], addedAt: new Date(0),
 };
 
 describe('lo que le llega a quien no es el máster', () => {
   it('de una criatura, ni CA, ni vida, ni Destreza, ni de qué ficha del bestiario sale', () => {
-    const out = participantForTable(lobo);
+    const out = participantForTable(wolf);
     expect(out).toEqual(expect.objectContaining({ name: 'Lobo', initiative: 12, conditions: ['Cegado'], armorClass: null, hpCurrent: null, hpMax: null, dexMod: 0, down: false }));
     expect(out).not.toHaveProperty('creatureId');
   });
 
   it('que ha caído sí se sabe; y lo que el máster mete a mano se tapa igual', () => {
-    expect(participantForTable({ ...lobo, hpCurrent: 0 })).toEqual(expect.objectContaining({ down: true, hpCurrent: null }));
-    expect(participantForTable({ ...lobo, kind: 'manual' })).toEqual(expect.objectContaining({ armorClass: null, hpCurrent: null, hpMax: null }));
+    expect(participantForTable({ ...wolf, hpCurrent: 0 })).toEqual(expect.objectContaining({ down: true, hpCurrent: null }));
+    expect(participantForTable({ ...wolf, kind: 'manual' })).toEqual(expect.objectContaining({ armorClass: null, hpCurrent: null, hpMax: null }));
   });
 
   it('un personaje sale como está', () => {
-    const ana = { ...lobo, kind: 'character' as const, sheetId: 's1' };
+    const ana = { ...wolf, kind: 'character' as const, sheetId: 's1' };
     expect(participantForTable(ana)).toBe(ana);
   });
 
   it('un campo nuevo del encuentro no sale hasta que alguien lo ponga aposta', () => {
-    const enc = { title: 'La cueva', participants: [lobo], order: ['l'], round: 1, gone: [{ id: 'x' }], notes: ['secreto'], loQueSea: 1 } as unknown as Encounter;
+    const enc = { title: 'La cueva', participants: [wolf], order: ['l'], round: 1, gone: [{ id: 'x' }], notes: ['secreto'], whatever: 1 } as unknown as Encounter;
     const out = encounterForTable(enc);
     expect(out).toEqual(expect.objectContaining({ title: 'La cueva', order: ['l'] }));
     for (const k of ['gone', 'notes', 'loQueSea']) expect(out).not.toHaveProperty(k);
   });
 
   it('tirando iniciativas no le llega vida, CA ni estados a nadie; con la ronda 1, a cada cual lo suyo', () => {
-    const caido = { ...lobo, hpCurrent: 0 };
-    const at = (round: number) => ({ round, participants: [caido], order: ['l'], gone: [{ id: 'x', name: 'x', down: true }] }) as unknown as Encounter;
+    const fallen = { ...wolf, hpCurrent: 0 };
+    const at = (round: number) => ({ round, participants: [fallen], order: ['l'], gone: [{ id: 'x', name: 'x', down: true }] }) as unknown as Encounter;
     for (const view of [encounterForMaster, encounterForTable]) {
       const out = view(at(0));
       expect(out.phase).toBe('initiative');
@@ -40,7 +40,7 @@ describe('lo que le llega a quien no es el máster', () => {
       expect(JSON.stringify(out)).not.toContain('"down":true');
       expect(view(at(1)).phase).toBe('combat');
     }
-    expect(encounterForMaster(at(1)).participants[0]).toBe(caido);
+    expect(encounterForMaster(at(1)).participants[0]).toBe(fallen);
     expect(encounterForTable(at(1)).participants[0]).toEqual(expect.objectContaining({ down: true, hpCurrent: null, conditions: ['Cegado'] }));
   });
 

@@ -42,7 +42,7 @@ export function encounterForTable(e: Encounter & { _id?: unknown }) {
 export function logEntryForTable<T extends Pick<GameLogEntry, 'type' | 'data'>>(e: T): T {
   if (e.type === 'damage' || e.type === 'healing') return e.data?.kind === 'character' ? e : { ...e, data: { amount: e.data?.amount, ...(e.data?.roll ? { roll: e.data.roll } : {}) } };
   if (e.type === 'participant-added') {
-    const { creatureId: _fuera, ...data } = e.data ?? {};
+    const { creatureId: _dropped, ...data } = e.data ?? {};
     return { ...e, data };
   }
   return e;

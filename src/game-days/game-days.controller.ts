@@ -9,7 +9,7 @@ type Req = { user: AuthenticatedUser };
 /**
  * Cualquiera con sesión ve las partidas; se sienta quien tiene (o elige) un personaje de la
  * campaña. El máster es el dueño de la campaña. Las fichas tienen su propia regla:
- * SheetPermissionsService.puedeEscribirFicha.
+ * SheetPermissionsService.canWriteSheet.
  */
 @Controller()
 export class GameDaysController {

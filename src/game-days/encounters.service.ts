@@ -445,7 +445,7 @@ export class EncountersService implements OnModuleInit {
 
   /**
    * La ficha de un personaje del encuentro, para escribir en ella. Aquí solo se comprueba que
-   * el encuentro admite cambios; si este usuario puede tocar esa ficha lo dice puedeEscribirFicha.
+   * el encuentro admite cambios; si este usuario puede tocar esa ficha lo dice canWriteSheet.
    */
   private async sheetTarget(encounterId: string, participantId: string): Promise<{ enc: EncounterDocument; p: Participant } | null> {
     const enc = await this.gameDays.encounterDoc(encounterId);
@@ -474,7 +474,7 @@ export class EncountersService implements OnModuleInit {
     if (target) {
       this.requireCombat(target.enc);
       if (!sheetRules) throw new BadRequestException('Faltan los Puntos de Golpe máximos de la ficha.');
-      const { before, after } = await this.sheetOrders.vida(target.p.sheetId!, user, delta, sheetRules);
+      const { before, after } = await this.sheetOrders.changeHp(target.p.sheetId!, user, delta, sheetRules);
       if (delta !== 0) {
         await this.logSheet(target.enc, user, target.p, [
           { type: delta < 0 ? 'damage' : 'healing', data: { amount: Math.abs(delta), before: before.hpCurrent, after: after.hpCurrent, max: sheetRules.hpMax, kind: 'character', ...rolled } },
@@ -499,7 +499,7 @@ export class EncountersService implements OnModuleInit {
   async changeCondition(encounterId: string, user: AuthenticatedUser, participantId: string, add?: string, remove?: string, label?: string) {
     const target = await this.sheetTarget(encounterId, participantId);
     if (target) {
-      const { added, removed } = await this.sheetOrders.estados(target.p.sheetId!, user, add?.trim(), remove?.trim());
+      const { added, removed } = await this.sheetOrders.changeCondition(target.p.sheetId!, user, add?.trim(), remove?.trim());
       const drafts: Pick<LogDraft, 'type' | 'data'>[] = [];
       if (added) drafts.push({ type: 'condition-added', data: { condition: label || added } });
       if (removed) drafts.push({ type: 'condition-removed', data: { condition: label || removed } });
@@ -600,7 +600,7 @@ export class EncountersService implements OnModuleInit {
 
   /**
    * «Esta espada va para Pepe». Primero se aparta del montón (dos clics no lo dan dos veces) y
-   * luego entra en la ficha por la orden de recibir objeto, que pregunta a puedeEscribirFicha;
+   * luego entra en la ficha por la orden de recibir objeto, que pregunta a canWriteSheet;
    * si no puede entrar, vuelve al montón. A quien juega con ficha de papel solo se le apunta.
    */
   async giveTreasure(encounterId: string, user: AuthenticatedUser, treasureId: string, participantId: string, quantity?: number) {
@@ -621,7 +621,7 @@ export class EncountersService implements OnModuleInit {
     if (taken.modifiedCount !== 1) throw new ConflictException('Ese tesoro se acaba de dar.');
     if (p.sheetId) {
       try {
-        await this.sheetOrders.recibir(p.sheetId, user, t.kind === 'gold' ? { po: n } : { itemSlug: t.itemSlug, name: t.name, quantity: n, notes: t.notes || undefined });
+        await this.sheetOrders.receive(p.sheetId, user, t.kind === 'gold' ? { po: n } : { itemSlug: t.itemSlug, name: t.name, quantity: n, notes: t.notes || undefined });
       } catch (e) {
         await model.updateOne({ _id: encounterId, 'treasures.id': treasureId }, { $inc: { 'treasures.$.left': n }, $pull: { 'treasures.$.given': { at: given.at } } } as never).exec();
         throw e;
@@ -700,7 +700,7 @@ export class EncountersService implements OnModuleInit {
     for (const { participantId, amount } of xp.filter((x) => x.amount > 0)) {
       const p = this.participant(enc, participantId);
       try {
-        if (p.sheetId) await this.sheetOrders.experiencia(p.sheetId, user, amount);
+        if (p.sheetId) await this.sheetOrders.addExperience(p.sheetId, user, amount);
         shares.push({ name: p.name, amount });
       } catch {
         failed.push(p.name);
