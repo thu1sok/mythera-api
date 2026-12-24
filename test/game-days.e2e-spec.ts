@@ -53,15 +53,19 @@ describe('Partida del día (API + socket, contra Mongo local mythera_e2e)', () =
   it('unirse: una vez por tarde, con un personaje que no tenga otro; el máster mete a un manual; el otro lo ve en vivo', async () => {
     const { gameDay } = (await api(live.base, ana, 'GET', `/campaigns/${campaignId}/game-days/open`)).body;
     const id = gameDay._id;
-    const papaya = await seedCharacter(live.db, 'Papaya');
-    const grog = await seedCharacter(live.db, 'Grog');
+    const papaya = await seedCharacter(live.db, 'Papaya', { campaignId });
+    const grog = await seedCharacter(live.db, 'Grog', { campaignId });
 
     const dmSock = sock(dmToken);
     await next(dmSock, 'connect');
     await dmSock.emitWithAck('game-day:enter', { gameDayId: id });
 
     const seen = next<any>(dmSock, 'game-day:state', 3000, (s) => s.gameDay.players.length === 1);
+    // El menú y la ficha, que miran la campaña y no la partida, también se enteran.
+    await dmSock.emitWithAck('campaign:watch', { campaignId });
+    const aviso = next(dmSock, 'campaign:game-day');
     const j = await api(live.base, ana, 'POST', `/game-days/${id}/join`, { characterId: papaya.characterId });
+    expect(await aviso).toEqual(expect.objectContaining({ gameDayId: id, status: 'open' }));
     expect(j.status).toBe(201);
     const state = await seen;
     expect(state.gameDay.players[0]).toEqual(expect.objectContaining({ kind: 'user', name: 'Papaya', sheetId: papaya.sheetId }));
@@ -111,6 +115,38 @@ describe('Partida del día (API + socket, contra Mongo local mythera_e2e)', () =
     expect(st.gameDay.players[0].name).toBe('Papaya');
   });
 
+  it('mover al grupo: el máster guarda su campaña y la mesa recibe la casilla, sin nada de la aventura', async () => {
+    const { gameDay } = (await api(live.base, ana, 'GET', `/campaigns/${campaignId}/game-days/open`)).body;
+    const id = gameDay._id;
+    expect((await api(live.base, ana, 'GET', `/game-days/${id}/state`)).body.party).toBeNull();
+    const anaSock = sock(ana);
+    await next(anaSock, 'connect');
+    await anaSock.emitWithAck('game-day:enter', { gameDayId: id });
+    const moved = next<any>(anaSock, 'game-day:state', 3000, (s) => !!s.party);
+    const travelClock = { day: 2, partyPosition: { col: 114, row: 162, adventureId: 'adv-secreta', hexId: 'hex_114_162' } };
+    expect((await api(live.base, ana, 'PATCH', `/campaigns/${campaignId}`, { travelClock })).status).toBe(404);
+    expect((await api(live.base, dmToken, 'PATCH', `/campaigns/${campaignId}`, { travelClock })).status).toBe(200);
+    expect((await moved).party).toEqual({ col: 114, row: 162 });
+    expect((await api(live.base, ana, 'GET', `/game-days/${id}/state`)).body.party).toEqual({ col: 114, row: 162 });
+    anaSock.close();
+  });
+
+  it('la lista del menú: la abierta delante, con quién se sienta; un borrador ajeno no sale', async () => {
+    const draft = await seedCampaign(live.db, dmId, { title: 'En borrador', status: 'draft' });
+    const other = await seedCampaign(live.db, dmId, { title: 'La otra' });
+    const enBorrador = (await api(live.base, dmToken, 'POST', `/campaigns/${draft}/game-days`, { title: 'Secreta' })).body._id;
+    const vieja = (await api(live.base, dmToken, 'POST', `/campaigns/${other}/game-days`, { title: 'La semana pasada' })).body._id;
+    await api(live.base, dmToken, 'POST', `/game-days/${vieja}/close`);
+
+    const mine = (await api(live.base, ana, 'GET', '/game-days')).body;
+    expect(mine.campaigns.map((c: any) => c.title).sort()).toEqual(['Campaña e2e', 'La otra']);
+    expect(mine.gameDays.map((g: any) => [g.title, g.status])).toEqual([['La emboscada del puerto', 'open'], ['La semana pasada', 'closed']]);
+    expect(mine.gameDays[0].players[0]).toEqual({ name: 'Papaya', userId: expect.any(String), sheetId: expect.any(String) });
+
+    const dms = (await api(live.base, dmToken, 'GET', '/game-days')).body;
+    expect(dms.gameDays.map((g: any) => g._id)).toContain(enBorrador);
+  });
+
   it('cerrar: solo el máster; después ya no se escribe en ella', async () => {
     const { gameDay } = (await api(live.base, ana, 'GET', `/campaigns/${campaignId}/game-days/open`)).body;
     const id = gameDay._id;
@@ -122,5 +158,7 @@ describe('Partida del día (API + socket, contra Mongo local mythera_e2e)', () =
     expect((await api(live.base, ana, 'GET', `/campaigns/${campaignId}/game-days/open`)).body.gameDay).toBeNull();
     const list = (await api(live.base, ana, 'GET', `/campaigns/${campaignId}/game-days`)).body;
     expect(list).toHaveLength(1);
+    // La campaña sigue andando: una partida de otro día no enseña la casilla de hoy.
+    expect((await api(live.base, ana, 'GET', `/game-days/${id}/state`)).body.party).toBeNull();
   });
 });

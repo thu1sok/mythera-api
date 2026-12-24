@@ -5,7 +5,9 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { AuthenticatedUser } from '../auth/active-user';
 import { SheetChangesService } from '../realtime/sheet-changes.service';
+import { SheetPermissionsService } from '../sheet-permissions/sheet-permissions.service';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
@@ -24,6 +26,7 @@ export class CharacterSheetsService {
     private readonly sheetModel: Model<CharacterSheetDocument>,
     @InjectModel(Character.name)
     private readonly characterModel: Model<CharacterDocument>,
+    private readonly permisos: SheetPermissionsService,
     @Optional() private readonly sheetChanges?: SheetChangesService,
   ) {}
 
@@ -76,7 +79,7 @@ export class CharacterSheetsService {
    * Crea la ficha de un personaje que ya existe. Puede nacer incompleta
    * (sin build, completed false): el creador la va rellenando por pasos.
    */
-  async create(dto: Partial<CharacterSheet>): Promise<CharacterSheet> {
+  async create(usuario: Pick<AuthenticatedUser, 'userId'>, dto: Partial<CharacterSheet>): Promise<CharacterSheet> {
     const characterId = dto.characterId?.toString();
     if (!characterId || !Types.ObjectId.isValid(characterId)) {
       throw new BadRequestException('Falta characterId');
@@ -84,6 +87,7 @@ export class CharacterSheetsService {
     if (!(await this.characterModel.exists({ _id: characterId }))) {
       throw new NotFoundException('Personaje no encontrado');
     }
+    await this.permisos.exigirEscritura(usuario, { characterId });
     if (await this.sheetModel.exists({ characterId })) {
       throw new ConflictException('Ese personaje ya tiene ficha');
     }
@@ -110,10 +114,11 @@ export class CharacterSheetsService {
   ] as const;
 
   async updateState(
+    usuario: Pick<AuthenticatedUser, 'userId'>,
     id: string,
     dto: Partial<CharacterSheet>,
   ): Promise<CharacterSheet> {
-    await this.findOne(id);
+    await this.permisos.exigirEscritura(usuario, await this.findOne(id));
     const cambios: Record<string, unknown> = {};
     for (const campo of CharacterSheetsService.CAMPOS_EDITABLES) {
       const valor = (dto as Record<string, unknown>)[campo];
@@ -132,10 +137,11 @@ export class CharacterSheetsService {
    * nivel. Mientras completed sea false, build puede venir parcial.
    */
   async updateBuild(
+    usuario: Pick<AuthenticatedUser, 'userId'>,
     id: string,
     dto: Partial<CharacterSheet>,
   ): Promise<CharacterSheet> {
-    await this.findOne(id);
+    await this.permisos.exigirEscritura(usuario, await this.findOne(id));
     if (!dto.build) {
       throw new BadRequestException('Falta el bloque build');
     }
@@ -146,8 +152,8 @@ export class CharacterSheetsService {
     return updated;
   }
 
-  async remove(id: string): Promise<void> {
-    await this.findOne(id);
+  async remove(usuario: Pick<AuthenticatedUser, 'userId'>, id: string): Promise<void> {
+    await this.permisos.exigirEscritura(usuario, await this.findOne(id));
     await this.sheetModel.findByIdAndDelete(id).exec();
   }
 }

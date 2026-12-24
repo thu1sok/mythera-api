@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Server } from 'socket.io';
-import { campaignRoom, gameDayRoom } from './realtime.rooms';
+import { campaignRoom, gameDayMemberRoom, gameDayRoom, userRoom } from './realtime.rooms';
 
 /** Quien quiera saber cuándo alguien entra o sale de la sala de una partida. */
 export interface PresenceListener {
@@ -26,6 +26,21 @@ export class RealtimeService {
 
   toGameDay(gameDayId: string, event: string, payload: unknown): void {
     this.server?.to(gameDayRoom(gameDayId)).emit(event, payload);
+  }
+
+  /**
+   * A la mesa, con una versión para el máster y otra para los demás. A quien no se reconoce
+   * como el máster le llega siempre la de la mesa.
+   */
+  toGameDaySplit(gameDayId: string, masterUserId: string, event: string, forMaster: unknown, forTable: unknown): void {
+    const master = gameDayMemberRoom(gameDayId, masterUserId);
+    this.server?.to(gameDayRoom(gameDayId)).except(master).emit(event, forTable);
+    this.server?.to(master).emit(event, forMaster);
+  }
+
+  /** A una persona, esté en la pantalla que esté mientras tenga el socket abierto. */
+  toUser(userId: string, event: string, payload: unknown): void {
+    this.server?.to(userRoom(userId)).emit(event, payload);
   }
 
   toCampaign(campaignId: string, event: string, payload: unknown): void {

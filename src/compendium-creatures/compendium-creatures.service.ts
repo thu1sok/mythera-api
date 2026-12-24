@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, OnApplicationBootstrap, Optional } from '@nestjs/common';
+import { CR_XP_TABLE, hasChallenge, xpForChallenge } from './challenge-rating';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { randomUUID } from 'crypto';
@@ -24,45 +25,13 @@ import {
   canUserAccessDmItem,
 } from '../shared/utils/dm-visibility.util';
 
-const CR_XP_TABLE: Record<string, { xp: number; pb: number }> = {
-  '0': { xp: 10, pb: 2 },
-  '1/8': { xp: 25, pb: 2 },
-  '1/4': { xp: 50, pb: 2 },
-  '1/2': { xp: 100, pb: 2 },
-  '1': { xp: 200, pb: 2 },
-  '2': { xp: 450, pb: 2 },
-  '3': { xp: 700, pb: 2 },
-  '4': { xp: 1100, pb: 2 },
-  '5': { xp: 1800, pb: 3 },
-  '6': { xp: 2300, pb: 3 },
-  '7': { xp: 2900, pb: 3 },
-  '8': { xp: 3900, pb: 3 },
-  '9': { xp: 5000, pb: 4 },
-  '10': { xp: 5900, pb: 4 },
-  '11': { xp: 7200, pb: 4 },
-  '12': { xp: 8400, pb: 4 },
-  '13': { xp: 10000, pb: 5 },
-  '14': { xp: 11500, pb: 5 },
-  '15': { xp: 13000, pb: 5 },
-  '16': { xp: 15000, pb: 5 },
-  '17': { xp: 18000, pb: 6 },
-  '18': { xp: 20000, pb: 6 },
-  '19': { xp: 22000, pb: 6 },
-  '20': { xp: 25000, pb: 6 },
-  '21': { xp: 33000, pb: 7 },
-  '22': { xp: 41000, pb: 7 },
-  '23': { xp: 50000, pb: 7 },
-  '24': { xp: 62000, pb: 7 },
-  '25': { xp: 75000, pb: 8 },
-  '26': { xp: 90000, pb: 8 },
-  '27': { xp: 105000, pb: 8 },
-  '28': { xp: 120000, pb: 8 },
-  '29': { xp: 135000, pb: 9 },
-  '30': { xp: 155000, pb: 9 },
-};
+/** Los PX de cara afuera son los del valor de desafío, diga lo que diga lo guardado. */
+const withXp = <T>(creature: T): T => ({ ...creature, xp: xpForChallenge((creature as { challengeRating?: string }).challengeRating) });
 
 @Injectable()
-export class CompendiumCreaturesService {
+export class CompendiumCreaturesService implements OnApplicationBootstrap {
+  private readonly logger = new Logger(CompendiumCreaturesService.name);
+
   constructor(
     @InjectModel(CompendiumCreature.name)
     private readonly creatureModel: Model<CompendiumCreatureDocument>,
@@ -311,20 +280,31 @@ export class CompendiumCreaturesService {
     return { deleted: true };
   }
 
-  private resolveCrDefaults(cr: string, xp?: number, pb?: number): { xp: number; pb: number } {
-    const entry = CR_XP_TABLE[cr] || CR_XP_TABLE['1'];
+  private resolveCrDefaults(cr: string, pb?: number): { xp: number; pb: number } {
     return {
-      xp: typeof xp === 'number' && Number.isFinite(xp) ? xp : entry.xp,
-      pb: typeof pb === 'number' && Number.isFinite(pb) ? pb : entry.pb,
+      xp: xpForChallenge(cr),
+      pb: typeof pb === 'number' && Number.isFinite(pb) ? pb : CR_XP_TABLE[cr]?.pb ?? 2,
     };
   }
 
+  /** Al arrancar, avisa de las criaturas que no darán PX por no tener valor de desafío. No cambia nada. */
+  async onApplicationBootstrap(): Promise<void> {
+    try {
+      const all = await this.creatureModel.find({}, { name: 1, challengeRating: 1 }).sort({ name: 1 }).lean().exec();
+      const without = all.filter((c) => !hasChallenge(c.challengeRating)).map((c) => c.name);
+      if (without.length) this.logger.warn(`Sin valor de desafío, dan 0 PX · ${without.length} de ${all.length} criaturas: ${without.join(', ')}`);
+    } catch (e) {
+      this.logger.error('No se han podido comprobar las criaturas', e);
+    }
+  }
+
   async findAll(viewerUserId?: string): Promise<any[]> {
-    return this.creatureModel
+    const all = await this.creatureModel
       .find(buildDmVisibilityFilter(viewerUserId))
       .sort({ name: 1 })
       .lean()
       .exec();
+    return all.map(withXp);
   }
 
   async findOne(id: string, viewerUserId?: string): Promise<any> {
@@ -335,12 +315,12 @@ export class CompendiumCreaturesService {
     if (!creature || !canUserAccessDmItem(creature, viewerUserId)) {
       throw new NotFoundException('Creature not found');
     }
-    return creature;
+    return withXp(creature);
   }
 
   async create(dto: CreateCreatureDto, ownerUserId?: string): Promise<any> {
-    const cr = dto.challengeRating?.trim() || '1';
-    const { xp, pb } = this.resolveCrDefaults(cr, dto.xp, dto.proficiencyBonus);
+    const cr = dto.challengeRating?.trim() ?? '';
+    const { xp, pb } = this.resolveCrDefaults(cr, dto.proficiencyBonus);
     const isPrivate = Boolean(dto.isPrivate ?? false);
     const cleanName = dto.name.trim();
 
@@ -469,13 +449,12 @@ export class CompendiumCreaturesService {
     if (dto.languages !== undefined) setFields.languages = dto.languages.trim();
 
     if (dto.challengeRating !== undefined) {
-      const cr = dto.challengeRating.trim() || '1';
-      const { xp, pb } = this.resolveCrDefaults(cr, dto.xp, dto.proficiencyBonus);
+      const cr = dto.challengeRating.trim();
+      const { xp, pb } = this.resolveCrDefaults(cr, dto.proficiencyBonus);
       setFields.challengeRating = cr;
       setFields.xp = xp;
       setFields.proficiencyBonus = pb;
     } else {
-      if (dto.xp !== undefined) setFields.xp = dto.xp;
       if (dto.proficiencyBonus !== undefined) setFields.proficiencyBonus = dto.proficiencyBonus;
     }
 
@@ -517,7 +496,7 @@ export class CompendiumCreaturesService {
       .exec();
     if (!updated) throw new NotFoundException('Creature not found');
     await this.syncTemplatesFromCreature(updated, viewerUserId);
-    return updated;
+    return withXp(updated);
   }
 
   async publish(id: string, viewerUserId?: string): Promise<any> {
@@ -534,7 +513,7 @@ export class CompendiumCreaturesService {
       .exec();
     if (!updated) throw new NotFoundException('Creature not found');
     await this.syncTemplatesFromCreature(updated, viewerUserId);
-    return updated;
+    return withXp(updated);
   }
 
   async updateImage(id: string, imageUrl: string, viewerUserId?: string): Promise<any> {
@@ -550,7 +529,7 @@ export class CompendiumCreaturesService {
       .lean()
       .exec();
     if (!updated) throw new NotFoundException('Creature not found');
-    return updated;
+    return withXp(updated);
   }
 
   async remove(id: string, viewerUserId?: string): Promise<{ deleted: true }> {

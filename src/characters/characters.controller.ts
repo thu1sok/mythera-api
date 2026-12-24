@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Delete, Put, Patch, UseInterceptors, UploadedFile } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Delete, Put, Patch, Req, UseInterceptors, UploadedFile } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { CharactersService } from './characters.service';
 import { CreateCharacterDto } from './dto/create-character.dto';
@@ -71,7 +71,8 @@ export class CharactersController {
     async update(
         @Param('id') id: string,
         @UploadedFile() file: Express.Multer.File,
-        @Body() dto: Partial<Character>
+        @Body() dto: Partial<Character>,
+        @Req() req: { user: { userId: string } }
     ) {
         const payload = { ...dto };
 
@@ -96,11 +97,11 @@ export class CharactersController {
         }
         vaciarReferencias(payload as Record<string, unknown>);
 
-        return this.charactersService.update(id, payload as any);
+        return this.charactersService.update(id, payload as any, req.user);
     }
 
     @Delete(':id')
-    remove(@Param('id') id: string) {
-        return this.charactersService.remove(id);
+    remove(@Param('id') id: string, @Req() req: { user: { userId: string } }) {
+        return this.charactersService.remove(id, req.user);
     }
 }

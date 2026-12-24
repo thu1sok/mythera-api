@@ -256,10 +256,12 @@ export class CompendiumCreature {
   @Prop({ required: false, default: '' })
   languages?: string;
 
-  @Prop({ required: true, default: '1' })
+  /** Vacío = todavía sin valor de desafío: no da PX hasta que lo tenga. */
+  @Prop({ required: false, default: '' })
   challengeRating: string;
 
-  @Prop({ required: false, default: 200 })
+  /** Copia de lo que manda el valor de desafío (xpForChallenge). Al leer se recalcula: los guardados viejos pueden traer los 200 de antes. */
+  @Prop({ required: false, default: 0 })
   xp?: number;
 
   @Prop({ required: false, default: null })

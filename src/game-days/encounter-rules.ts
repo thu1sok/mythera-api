@@ -7,7 +7,20 @@ export interface OrderEntry {
   id: string;
   initiative: number | null;
   dexMod: number;
+  /** Una criatura a 0 o un personaje muerto: sigue en la lista, pero se le salta el turno. */
+  down?: boolean;
+  /** Solo las guaridas: su iniciativa no se tira, y puede cambiar a partir de una ronda. */
+  lair?: LairRule;
 }
+
+export interface LairRule {
+  initiative: number;
+  fromRound?: number | null;
+  laterInitiative?: number | null;
+}
+
+/** Una guarida pierde los empates (manual): con esto va detrás de cualquiera con su misma iniciativa. */
+export const LAIR_DEX_MOD = -99;
 
 export interface TurnState {
   order: string[];
@@ -60,37 +73,66 @@ export function validateManualOrder(current: string[], proposed: string[]): stri
   return null;
 }
 
-/** Solo juegan turno los que ya tienen iniciativa. */
-function eligible(order: string[], byId: Map<string, OrderEntry>): string[] {
-  return order.filter((id) => byId.get(id)?.initiative !== null && byId.has(id));
+/** La iniciativa fija de una guarida en una ronda: «en la 20; a partir de la ronda 3, en la 15». */
+export function lairInitiativeAt(rule: LairRule, round: number): number {
+  if (rule.fromRound == null || rule.laterInitiative == null) return rule.initiative;
+  return round >= rule.fromRound ? rule.laterInitiative : rule.initiative;
 }
 
-/** Empieza el combate: ronda 1, turno del primero con iniciativa. */
+/** El orden de una ronda: igual que el guardado, salvo las guaridas que en ella cambian de iniciativa. */
+export function orderForRound(order: string[], byId: Map<string, OrderEntry>, round: number): string[] {
+  const now = new Map(byId);
+  let out = order;
+  for (const id of order) {
+    const e = now.get(id);
+    if (!e?.lair) continue;
+    const initiative = lairInitiativeAt(e.lair, round);
+    if (e.initiative === initiative) continue;
+    now.set(id, { ...e, initiative });
+    out = placeInOrder(out, now.get(id)!, now);
+  }
+  return out;
+}
+
+/** Juega turno quien ya tiene iniciativa y no está fuera. Un personaje a 0 lo juega: tira su salvación contra muerte. */
+function playsTurn(id: string, byId: Map<string, OrderEntry>): boolean {
+  const e = byId.get(id);
+  return !!e && e.initiative !== null && !e.down;
+}
+
+/** Empieza el combate: ronda 1, turno del primero que pueda jugar. */
 export function startCombat(state: TurnState, byId: Map<string, OrderEntry>): TurnState {
-  const turnable = eligible(state.order, byId);
-  return { ...state, round: 1, currentId: turnable[0] ?? null };
+  const order = orderForRound(state.order, byId, 1);
+  return { order, round: 1, currentId: order.find((id) => playsTurn(id, byId)) ?? null };
 }
 
-/** «Siguiente turno». Al dar la vuelta sube la ronda. */
+/**
+ * «Siguiente turno». Se cuenta desde el sitio de quien juega ahora, aunque acabe de caer. Se
+ * salta a quien está fuera (`down`) y a quien no tiene iniciativa; al dar la vuelta sube la ronda. Si no
+ * queda nadie en pie, no se mueve nada.
+ */
 export function nextTurn(state: TurnState, byId: Map<string, OrderEntry>): TurnState {
   if (state.round < 1) return state;
-  const turnable = eligible(state.order, byId);
-  if (turnable.length === 0) return { ...state, currentId: null };
-  const i = state.currentId ? turnable.indexOf(state.currentId) : -1;
-  if (i === -1) return { ...state, currentId: turnable[0] };
-  if (i + 1 < turnable.length) return { ...state, currentId: turnable[i + 1] };
-  return { ...state, round: state.round + 1, currentId: turnable[0] };
+  const at = state.currentId ? state.order.indexOf(state.currentId) : -1;
+  const later = state.order.slice(at + 1).find((id) => playsTurn(id, byId));
+  if (later) return { ...state, currentId: later };
+  const round = state.round + 1;
+  const order = orderForRound(state.order, byId, round);
+  const first = order.find((id) => playsTurn(id, byId));
+  return first ? { order, round, currentId: first } : state;
 }
 
 /** Volver atrás un turno. Desde el primero de la ronda 2 o más, vuelve al último de la anterior. */
 export function previousTurn(state: TurnState, byId: Map<string, OrderEntry>): TurnState {
   if (state.round < 1) return state;
-  const turnable = eligible(state.order, byId);
-  if (turnable.length === 0) return { ...state, currentId: null };
-  const i = state.currentId ? turnable.indexOf(state.currentId) : -1;
-  if (i > 0) return { ...state, currentId: turnable[i - 1] };
-  if (state.round > 1) return { ...state, round: state.round - 1, currentId: turnable[turnable.length - 1] };
-  return { ...state, currentId: turnable[0] };
+  const at = state.currentId ? state.order.indexOf(state.currentId) : -1;
+  const earlier = state.order.slice(0, Math.max(0, at)).reverse().find((id) => playsTurn(id, byId));
+  if (earlier) return { ...state, currentId: earlier };
+  if (state.round === 1) return state.currentId ? state : { ...state, currentId: state.order.find((id) => playsTurn(id, byId)) ?? null };
+  const round = state.round - 1;
+  const order = orderForRound(state.order, byId, round);
+  const last = [...order].reverse().find((id) => playsTurn(id, byId));
+  return last ? { order, round, currentId: last } : state;
 }
 
 /**
@@ -99,14 +141,11 @@ export function previousTurn(state: TurnState, byId: Map<string, OrderEntry>): T
  * (y si era el último de la ronda, empieza la siguiente).
  */
 export function removeFromTurns(state: TurnState, id: string, byId: Map<string, OrderEntry>): TurnState {
-  const order = state.order.filter((x) => x !== id);
+  const without = (order: string[]) => order.filter((x) => x !== id);
+  if (state.round < 1) return { ...state, order: without(state.order), currentId: null };
+  if (state.currentId !== id) return { ...state, order: without(state.order) };
   const remaining = new Map(byId);
   remaining.delete(id);
-  if (state.round < 1) return { ...state, order, currentId: null };
-  if (state.currentId !== id) return { ...state, order };
-  const turnable = eligible(state.order, byId);
-  const after = turnable.slice(turnable.indexOf(id) + 1);
-  if (after.length > 0) return { ...state, order, currentId: after[0] };
-  const first = eligible(order, remaining)[0] ?? null;
-  return first ? { order, round: state.round + 1, currentId: first } : { ...state, order, currentId: null };
+  const after = nextTurn(state, remaining);
+  return { ...after, order: without(after.order), currentId: after.currentId === id ? null : after.currentId };
 }

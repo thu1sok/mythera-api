@@ -1,6 +1,7 @@
 import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { CampaignsService } from './campaigns.service';
+import { PartyMovesService } from '../realtime/party-moves.service';
 
 describe('CampaignsService', () => {
   const validId = new Types.ObjectId().toHexString();
@@ -22,7 +23,7 @@ describe('CampaignsService', () => {
 
   it('rejects unauthenticated access', async () => {
     const model = createMockModel();
-    const service = new CampaignsService(model);
+    const service = new CampaignsService(model, new PartyMovesService());
     await expect(service.findAllForUser(undefined)).rejects.toThrow(UnauthorizedException);
   });
 
@@ -33,7 +34,7 @@ describe('CampaignsService', () => {
     const sort = jest.fn().mockReturnValue({ lean });
     model.find.mockReturnValue({ sort });
 
-    const service = new CampaignsService(model);
+    const service = new CampaignsService(model, new PartyMovesService());
     const result = await service.findAllForUser('user-1');
 
     expect(model.find).toHaveBeenCalledWith({ ownerUserId: 'user-1' });
@@ -46,14 +47,14 @@ describe('CampaignsService', () => {
       lean: jest.fn().mockReturnValue({ exec: jest.fn().mockResolvedValue(null) }),
     });
 
-    const service = new CampaignsService(model);
+    const service = new CampaignsService(model, new PartyMovesService());
     await expect(service.findOneForUser(validId, 'other-user')).rejects.toThrow(NotFoundException);
     expect(model.findOne).toHaveBeenCalledWith({ _id: validId, ownerUserId: 'other-user' });
   });
 
   it('normalizes adventures, deduplicates hexes, and keeps quick_note events & side adventures', async () => {
     const model = createMockModel();
-    const service = new CampaignsService(model);
+    const service = new CampaignsService(model, new PartyMovesService());
 
     const created = await service.createForUser(
       {
@@ -137,7 +138,7 @@ describe('CampaignsService', () => {
 
   it('persists custom travelClock state including transport, roadType, totalDaysCounted, and partyPosition', async () => {
     const model = createMockModel();
-    const service = new CampaignsService(model);
+    const service = new CampaignsService(model, new PartyMovesService());
 
     const created = await service.createForUser(
       {

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Query, Req } from '@nestjs/common';
 import { AuthenticatedUser } from '../auth/active-user';
 import { AddManualPlayerDto, ChatMessageDto, JoinGameDayDto, NoteDto, OpenGameDayDto } from './dto';
 import { GameDaysService } from './game-days.service';
@@ -7,8 +7,9 @@ import { EncountersService } from './encounters.service';
 type Req = { user: AuthenticatedUser };
 
 /**
- * Permisos de esta tanda: cualquiera con sesión ve y se une a cualquier partida (temporal,
- * anotado en PENDIENTE). Lo único que se comprueba es que el máster sea el dueño de la campaña.
+ * Cualquiera con sesión ve las partidas; se sienta quien tiene (o elige) un personaje de la
+ * campaña. El máster es el dueño de la campaña. Las fichas tienen su propia regla:
+ * SheetPermissionsService.puedeEscribirFicha.
  */
 @Controller()
 export class GameDaysController {
@@ -16,6 +17,12 @@ export class GameDaysController {
     private readonly gameDays: GameDaysService,
     private readonly encounters: EncountersService,
   ) {}
+
+  /** Para el menú: todas las que puede ver quien pregunta, las abiertas primero. */
+  @Get('game-days')
+  listMine(@Req() req: Req) {
+    return this.gameDays.listForUser(req.user);
+  }
 
   @Get('campaigns/:campaignId/game-days')
   list(@Param('campaignId') campaignId: string) {
@@ -32,9 +39,26 @@ export class GameDaysController {
     return this.gameDays.open(campaignId, req.user, dto.title, dto.date);
   }
 
+  /** Qué cuenta lleva a cada personaje del grupo. Solo su máster. */
+  @Get('campaigns/:campaignId/links')
+  links(@Param('campaignId') campaignId: string, @Req() req: Req) {
+    return this.gameDays.links(campaignId, req.user);
+  }
+
+  /** Desvincular: alguien eligió el personaje que no era. */
+  @Delete('campaigns/:campaignId/links/:characterId')
+  unlink(@Param('campaignId') campaignId: string, @Param('characterId') characterId: string, @Req() req: Req) {
+    return this.gameDays.unlink(campaignId, characterId, req.user);
+  }
+
   @Get('game-days/:id/state')
-  state(@Param('id') id: string) {
-    return this.gameDays.state(id);
+  state(@Param('id') id: string, @Req() req: Req) {
+    return this.gameDays.state(id, req.user);
+  }
+
+  @Get('game-days/:id/join-options')
+  joinOptions(@Param('id') id: string, @Req() req: Req) {
+    return this.gameDays.joinOptions(id, req.user);
   }
 
   @Post('game-days/:id/join')
@@ -53,8 +77,8 @@ export class GameDaysController {
   }
 
   @Get('game-days/:id/log')
-  log(@Param('id') id: string, @Query('encounterId') encounterId?: string) {
-    return this.gameDays.logPage(id, encounterId);
+  log(@Param('id') id: string, @Req() req: Req, @Query('encounterId') encounterId?: string) {
+    return this.gameDays.logPage(id, req.user, encounterId);
   }
 
   /** Los últimos mensajes; `before` (ISO) para pedir los anteriores. */

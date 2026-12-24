@@ -248,7 +248,81 @@ export class TempNpcRefDto {
   creatureId?: string;
 }
 
+export class LairEffectDto {
+  @IsOptional() @IsString()
+  id?: string;
+
+  @IsOptional() @IsString()
+  title?: string;
+
+  @IsOptional() @IsString()
+  descriptionHtml?: string;
+
+  @IsOptional() @IsIn(CHALLENGE_CHECK_KINDS)
+  checkKind?: ChallengeCheckKind;
+
+  @IsOptional() @IsString()
+  checkTarget?: string;
+
+  @IsOptional() @IsNumber() @Type(() => Number) @Min(1) @Max(40)
+  dc?: number;
+
+  @IsOptional() @IsString()
+  successText?: string;
+
+  @IsOptional() @IsString()
+  failureText?: string;
+}
+
+export class LairPlanDto {
+  @IsOptional() @IsString()
+  title?: string;
+
+  @IsNumber() @Type(() => Number) @Min(-20) @Max(60)
+  initiative: number;
+
+  @IsOptional() @IsNumber() @Type(() => Number) @Min(2) @Max(99)
+  fromRound?: number | null;
+
+  @IsOptional() @IsNumber() @Type(() => Number) @Min(-20) @Max(60)
+  laterInitiative?: number | null;
+
+  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => LairEffectDto)
+  blocks?: LairEffectDto[];
+}
+
+export class EncounterNoteDto {
+  @IsOptional() @IsString()
+  id?: string;
+
+  @IsString()
+  text: string;
+}
+
+export class LooseTreasureDto {
+  @IsOptional() @IsString()
+  id?: string;
+
+  @IsString()
+  name: string;
+
+  @IsOptional() @IsNumber() @Type(() => Number) @Min(1)
+  quantity?: number;
+
+  @IsOptional() @IsString()
+  notes?: string;
+}
+
 export class EventBlockDto {
+  @IsOptional() @ValidateNested() @Type(() => LairPlanDto)
+  lair?: LairPlanDto | null;
+
+  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => EncounterNoteDto)
+  encounterNotes?: EncounterNoteDto[];
+
+  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => LooseTreasureDto)
+  looseTreasures?: LooseTreasureDto[];
+
   @IsOptional()
   @IsString()
   id?: string;

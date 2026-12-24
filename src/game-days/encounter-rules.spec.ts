@@ -1,4 +1,4 @@
-import { autoOrder, nextTurn, OrderEntry, placeInOrder, previousTurn, removeFromTurns, startCombat, TurnState, validateManualOrder } from './encounter-rules';
+import { autoOrder, LAIR_DEX_MOD, lairInitiativeAt, nextTurn, OrderEntry, placeInOrder, previousTurn, removeFromTurns, startCombat, TurnState, validateManualOrder } from './encounter-rules';
 
 const e = (id: string, initiative: number | null, dexMod = 0): OrderEntry => ({ id, initiative, dexMod });
 const mapOf = (...xs: OrderEntry[]) => new Map(xs.map((x) => [x.id, x]));
@@ -119,5 +119,86 @@ describe('el turnero', () => {
     s = nextTurn(nextTurn(s, all), all);
     expect(s).toEqual(expect.objectContaining({ round: 3, currentId: 'a' }));
     expect(nextTurn(s, all).currentId).toBe('alto');
+  });
+});
+
+describe('a quien está a 0 se le salta el turno', () => {
+  const vivo = [e('a', 20), e('b', 15), e('c', 10), e('d', 5)];
+  const con = (...caidos: string[]) => mapOf(...vivo.map((x) => ({ ...x, down: caidos.includes(x.id) })));
+  const at = (currentId: string | null, round = 2): TurnState => ({ order: ['a', 'b', 'c', 'd'], round, currentId });
+  const quien = (s: TurnState) => [s.round, s.currentId];
+
+  it('adelante y atrás, uno o varios seguidos', () => {
+    expect(quien(nextTurn(at('a'), con('b')))).toEqual([2, 'c']);
+    expect(quien(nextTurn(at('a'), con('b', 'c')))).toEqual([2, 'd']);
+    expect(quien(previousTurn(at('d'), con('b', 'c')))).toEqual([2, 'a']);
+  });
+
+  it('también en el borde de la ronda', () => {
+    expect(quien(nextTurn(at('c'), con('d', 'a')))).toEqual([3, 'b']);
+    expect(quien(previousTurn(at('b'), con('a', 'd')))).toEqual([1, 'c']);
+  });
+
+  it('si cae quien está jugando, se sigue desde su sitio, no desde el principio', () => {
+    expect(quien(nextTurn(at('b'), con('b')))).toEqual([2, 'c']);
+    expect(quien(previousTurn(at('c'), con('c')))).toEqual([2, 'b']);
+  });
+
+  it('quien se levanta vuelve a jugar en su sitio', () => {
+    expect(quien(nextTurn(at('a'), con()))).toEqual([2, 'b']);
+  });
+
+  it('empezar con el primero caído: le toca al siguiente; con todos, a nadie', () => {
+    expect(quien(startCombat(at(null, 0), con('a')))).toEqual([1, 'b']);
+    expect(quien(startCombat(at(null, 0), con('a', 'b', 'c', 'd')))).toEqual([1, null]);
+  });
+
+  it('con uno solo en pie, cada paso es una ronda; con ninguno, no corre la ronda', () => {
+    expect(quien(nextTurn(at('b'), con('a', 'c', 'd')))).toEqual([3, 'b']);
+    expect(quien(nextTurn(at('b'), con('a', 'b', 'c', 'd')))).toEqual([2, 'b']);
+    expect(quien(previousTurn(at('b'), con('a', 'b', 'c', 'd')))).toEqual([2, 'b']);
+  });
+
+  it('en la ronda 1, atrás desde el primero en pie no va a ningún sitio', () => {
+    expect(quien(previousTurn(at('b', 1), con('a')))).toEqual([1, 'b']);
+    expect(quien(previousTurn(at(null, 1), con('a')))).toEqual([1, 'b']);
+  });
+
+  it('quitar a quien le toca salta también a los caídos', () => {
+    expect(removeFromTurns(at('a'), 'a', con('b'))).toEqual({ order: ['b', 'c', 'd'], round: 2, currentId: 'c' });
+    expect(removeFromTurns(at('d'), 'd', con('a'))).toEqual({ order: ['a', 'b', 'c'], round: 3, currentId: 'b' });
+    expect(removeFromTurns(at('a'), 'a', con('b', 'c', 'd'))).toEqual({ order: ['b', 'c', 'd'], round: 2, currentId: null });
+  });
+});
+
+describe('la guarida actúa en su iniciativa fija', () => {
+  const regla = { initiative: 20, fromRound: 3, laterInitiative: 12 };
+  const guarida: OrderEntry = { id: 'g', initiative: 20, dexMod: LAIR_DEX_MOD, lair: regla };
+
+  it('cambia justo en la ronda que dice, y sin segunda parte no cambia nunca', () => {
+    expect([1, 2, 3, 9].map((r) => lairInitiativeAt(regla, r))).toEqual([20, 20, 12, 12]);
+    expect(lairInitiativeAt({ initiative: 20 }, 9)).toBe(20);
+    expect(lairInitiativeAt({ initiative: 20, fromRound: 3, laterInitiative: null }, 9)).toBe(20);
+    expect(lairInitiativeAt({ initiative: 20, fromRound: 1, laterInitiative: 0 }, 1)).toBe(0);
+  });
+
+  it('pierde los empates, llegue antes o después', () => {
+    expect(placeAll([guarida, e('a', 20, -2)])).toEqual(['a', 'g']);
+    expect(placeAll([e('a', 20, -2), guarida])).toEqual(['a', 'g']);
+  });
+
+  it('se recoloca al entrar en la ronda, y al volver atrás vuelve a su sitio', () => {
+    const xs = [e('a', 15), e('b', 10)];
+    const ronda2 = mapOf(guarida, ...xs);
+    const s3 = nextTurn({ order: ['g', 'a', 'b'], round: 2, currentId: 'b' }, ronda2);
+    expect(s3).toEqual({ order: ['a', 'g', 'b'], round: 3, currentId: 'a' });
+    const ronda3 = mapOf({ ...guarida, initiative: 12 }, ...xs);
+    expect(nextTurn(s3, ronda3).currentId).toBe('g');
+    expect(previousTurn(s3, ronda3)).toEqual({ order: ['g', 'a', 'b'], round: 2, currentId: 'b' });
+  });
+
+  it('mientras su iniciativa no cambie, se queda donde el máster la haya arrastrado', () => {
+    const s = nextTurn({ order: ['a', 'g'], round: 1, currentId: 'g' }, mapOf(guarida, e('a', 5)));
+    expect(s.order).toEqual(['a', 'g']);
   });
 });

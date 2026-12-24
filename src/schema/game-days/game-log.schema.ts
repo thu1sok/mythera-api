@@ -17,6 +17,11 @@ export const GAME_LOG_TYPES = [
   'condition-removed',
   'damage',
   'healing',
+  'encounter-restarted',
+  'treasure-given',
+  'treasures-closed',
+  'xp-awarded',
+  'player-unlinked',
   'note',
 ] as const;
 export type GameLogType = (typeof GAME_LOG_TYPES)[number];
