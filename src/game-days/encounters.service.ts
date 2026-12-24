@@ -13,8 +13,8 @@ import { GameDaysService, LogDraft } from './game-days.service';
 import { hasChallenge } from '../compendium-creatures/challenge-rating';
 import { creatureDexMod, creatureInitiativeBonus, rollD20 } from './creature-initiative';
 import { carryOver, givenSummary } from './closing';
-import { encounterForTable } from './table-view';
-import { autoOrder, LAIR_DEX_MOD, lairInitiativeAt, nextTurn, OrderEntry, placeInOrder, previousTurn, removeFromTurns, startCombat, TurnState, validateManualOrder } from './encounter-rules';
+import { encounterForMaster, encounterForTable } from './table-view';
+import { autoOrder, LAIR_DEX_MOD, lairInitiativeAt, nextTurn, OrderEntry, phaseOf, placeInOrder, previousTurn, removeFromTurns, startCombat, TurnState, validateManualOrder } from './encounter-rules';
 
 type Mutation = (enc: EncounterDocument, gd: GameDayDocument) => LogDraft[] | Promise<LogDraft[]>;
 
@@ -38,16 +38,18 @@ export function nextCreatureNumber(name: string, taken: string[]): number {
 
 type Bestiary = Parameters<typeof creatureInitiativeBonus>[0] & { name: string; imageUrl?: string; armorClass?: number; hitPoints?: number };
 
-/** Criaturas del bestiario, con su vida, su CA y su iniciativa ya tirada. */
-function fromCreature(creature: Bestiary, creatureId: string, count: number, taken: string[]): Participant[] {
+const rollFor = (creature: Bestiary) => rollD20() + creatureInitiativeBonus(creature);
+
+/** Criaturas del bestiario, con su vida y su CA. `rolled`: entran con la iniciativa ya tirada. */
+function fromCreature(creature: Bestiary, creatureId: string, count: number, taken: string[], rolled: boolean): Participant[] {
   const first = nextCreatureNumber(creature.name, taken);
   const numbered = count > 1 || first > 1;
   return Array.from({ length: count }, (_, i) => ({
     id: randomUUID(),
     kind: 'creature' as const,
     name: numbered ? `${creature.name} ${first + i}` : creature.name,
-    initiative: rollD20() + creatureInitiativeBonus(creature),
-    initiativeMethod: 'auto' as const,
+    initiative: rolled ? rollFor(creature) : null,
+    initiativeMethod: rolled ? ('auto' as const) : null,
     dexMod: creatureDexMod(creature),
     creatureId,
     imageUrl: creature.imageUrl || undefined,
@@ -128,10 +130,14 @@ export class EncountersService implements OnModuleInit {
     }
   }
 
+  private requireCombat(enc: Encounter): void {
+    if (phaseOf(enc) !== 'combat') throw new ConflictException('El combate aún no ha empezado.');
+  }
+
   /** El encuentro como lo puede ver quien pregunta: entero, el máster; los demás, lo de la mesa. */
   async forUser(enc: EncounterDocument, user: AuthenticatedUser) {
     const gd = await this.gameDays.get(enc.gameDayId);
-    return this.gameDays.isMaster(gd, user) ? enc.toObject() : encounterForTable(enc.toObject());
+    return this.gameDays.isMaster(gd, user) ? encounterForMaster(enc.toObject()) : encounterForTable(enc.toObject());
   }
 
   private participant(enc: EncounterDocument, id: string): Participant {
@@ -176,7 +182,7 @@ export class EncountersService implements OnModuleInit {
     for (const ref of block.creatures ?? []) {
       const creature = await this.creatures.findOne(ref.creatureId, user.userId).catch(() => null);
       if (!creature) missingCreatures += ref.quantity;
-      else extras.push(...fromCreature(creature, ref.creatureId, Math.min(20, ref.quantity), extras.map((p) => p.name)));
+      else extras.push(...fromCreature(creature, ref.creatureId, Math.min(20, ref.quantity), extras.map((p) => p.name), false));
     }
     if (block.lair) {
       const { initiative, fromRound, laterInitiative } = block.lair;
@@ -238,7 +244,7 @@ export class EncountersService implements OnModuleInit {
     await this.gameDays.writeLog(gameDayId, user, [{ type: 'encounter-started', encounterId: id, data: { title: enc.title, participants: participants.map((p) => p.name) } }]);
     await this.gameDays.broadcast(gameDayId);
     // Releído, y no `enc`: el recién creado lleva dentro lo del máster.
-    return (await this.gameDays.encounterDoc(id))!.toObject();
+    return encounterForMaster((await this.gameDays.encounterDoc(id))!.toObject());
   }
 
   // --- iniciativa ------------------------------------------------------------------
@@ -269,6 +275,26 @@ export class EncountersService implements OnModuleInit {
     });
   }
 
+  /** «Tirar iniciativas»: las criaturas que no la tengan. Lo que el máster ya haya escrito a mano se queda. */
+  async rollInitiatives(encounterId: string, user: AuthenticatedUser) {
+    return this.mutate(encounterId, user, { masterOnly: true }, (enc) => this.rollCreatures(enc, user));
+  }
+
+  private async rollCreatures(enc: EncounterDocument, user: AuthenticatedUser): Promise<LogDraft[]> {
+    const waiting = enc.participants.filter((p) => p.kind === 'creature' && p.initiative === null);
+    const known = new Map<string, Bestiary | null>();
+    for (const id of new Set(waiting.flatMap((p) => p.creatureId ?? []))) known.set(id, await this.creatures.findOne(id, user.userId).catch(() => null));
+    for (const p of waiting) {
+      const creature = known.get(p.creatureId ?? '');
+      // Si ya no está en el bestiario, con la Destreza que tenía al entrar.
+      p.initiative = creature ? rollFor(creature) : rollD20() + (p.dexMod ?? 0);
+      p.initiativeMethod = 'auto';
+      enc.order = placeInOrder(enc.order, entryOf(p), byIdOf(enc));
+    }
+    enc.markModified('participants');
+    return waiting.map((p) => ({ type: 'initiative-set' as const, participantId: p.id, participantName: p.name, data: { value: p.initiative, method: 'auto' } }));
+  }
+
   // --- meter participantes ---------------------------------------------------------
 
   /** Criaturas del bestiario, con su iniciativa tirada a partir de su Destreza. */
@@ -276,7 +302,7 @@ export class EncountersService implements OnModuleInit {
     const creature = await this.creatures.findOne(creatureId, user.userId);
     return this.mutate(encounterId, user, { masterOnly: true }, (enc) => {
       const drafts: LogDraft[] = [];
-      for (const p of fromCreature(creature, creatureId, count, enc.participants.map((x) => x.name))) {
+      for (const p of fromCreature(creature, creatureId, count, enc.participants.map((x) => x.name), true)) {
         enc.participants.push(p);
         enc.order = placeInOrder(enc.order, entryOf(p), byIdOf(enc));
         if (enc.round >= 1 && !enc.currentId) enc.currentId = p.id;
@@ -344,28 +370,41 @@ export class EncountersService implements OnModuleInit {
     return new Map(enc.participants.map((p) => [p.id, { ...entryOf(p), down: p.kind === 'character' ? !!p.sheetId && dead.has(p.sheetId) : p.hpCurrent === 0 }]));
   }
 
-  /** Volver a la ronda 1 y al primero. La vida y los estados no se tocan: están en las fichas. */
+  /**
+   * Volver a tirar iniciativas: se borran todas menos la de la guarida, que es fija. La vida y
+   * los estados no se tocan.
+   */
   async restart(encounterId: string, user: AuthenticatedUser) {
-    return this.mutate(encounterId, user, { masterOnly: true }, async (enc) => {
-      if (enc.round < 1) throw new ConflictException('El combate aún no ha empezado.');
-      applyTurn(enc, startCombat(turnOf(enc), await this.standing(enc)));
-      enc.combatStartedAt = new Date();
-      return [{ type: 'encounter-restarted' }, { type: 'round-started', data: { round: 1 } }];
+    return this.mutate(encounterId, user, { masterOnly: true }, (enc) => {
+      this.requireCombat(enc);
+      enc.round = 0;
+      enc.currentId = null;
+      enc.combatStartedAt = undefined;
+      for (const p of enc.participants) {
+        p.initiative = p.lair ? lairInitiativeAt(p.lair, 1) : null;
+        if (!p.lair) p.initiativeMethod = null;
+      }
+      const byId = byIdOf(enc);
+      enc.order = autoOrder(enc.order.flatMap((id) => byId.get(id) ?? []));
+      enc.markModified('participants');
+      return [{ type: 'encounter-restarted' }];
     });
   }
 
+  /** «Empezar la partida». Quien falte por tirar entra en el orden cuando la dé; las criaturas no esperan a nadie. */
   async startCombat(encounterId: string, user: AuthenticatedUser) {
     return this.mutate(encounterId, user, { masterOnly: true }, async (enc) => {
-      if (enc.round >= 1) throw new ConflictException('El combate ya ha empezado.');
+      if (phaseOf(enc) === 'combat') throw new ConflictException('El combate ya ha empezado.');
+      const rolled = await this.rollCreatures(enc, user);
       applyTurn(enc, startCombat(turnOf(enc), await this.standing(enc)));
       enc.combatStartedAt = new Date();
-      return [{ type: 'combat-started', data: { round: 1 } }, { type: 'round-started', data: { round: 1 } }];
+      return [...rolled, { type: 'combat-started', data: { round: 1 } }, { type: 'round-started', data: { round: 1 } }];
     });
   }
 
   async next(encounterId: string, user: AuthenticatedUser) {
     return this.mutate(encounterId, user, { masterOnly: true }, async (enc) => {
-      if (enc.round < 1) throw new ConflictException('El combate aún no ha empezado.');
+      this.requireCombat(enc);
       const before = enc.round;
       applyTurn(enc, nextTurn(turnOf(enc), await this.standing(enc)));
       return enc.round !== before ? [{ type: 'round-started', data: { round: enc.round } }] : [];
@@ -374,7 +413,7 @@ export class EncountersService implements OnModuleInit {
 
   async previous(encounterId: string, user: AuthenticatedUser) {
     return this.mutate(encounterId, user, { masterOnly: true }, async (enc) => {
-      if (enc.round < 1) throw new ConflictException('El combate aún no ha empezado.');
+      this.requireCombat(enc);
       applyTurn(enc, previousTurn(turnOf(enc), await this.standing(enc)));
       return [];
     });
@@ -419,10 +458,12 @@ export class EncountersService implements OnModuleInit {
   /**
    * Daño (delta < 0) o curación (delta > 0) desde la fila. La vida de una criatura o un manual
    * vive en el encuentro; la de un personaje es la de su ficha, y va allí como orden.
+   * Mientras se tiran iniciativas no se toca: ni se ve, ni puede salir por el registro.
    */
   async changeHp(encounterId: string, user: AuthenticatedUser, participantId: string, delta: number, sheetRules?: SheetHpRulesDto) {
     const target = await this.sheetTarget(encounterId, participantId);
     if (target) {
+      this.requireCombat(target.enc);
       if (!sheetRules) throw new BadRequestException('Faltan los Puntos de Golpe máximos de la ficha.');
       const { before, after } = await this.sheetOrders.vida(target.p.sheetId!, user, delta, sheetRules);
       if (delta !== 0) {
@@ -433,6 +474,7 @@ export class EncountersService implements OnModuleInit {
       return target.enc;
     }
     return this.mutate(encounterId, user, { masterOnly: true }, (enc) => {
+      this.requireCombat(enc);
       const p = this.participant(enc, participantId);
       if (p.hpCurrent === null || p.hpMax === null) throw new BadRequestException('Este participante no tiene Puntos de Golpe.');
       if (delta === 0) return [];
@@ -596,7 +638,7 @@ export class EncountersService implements OnModuleInit {
     if (!doc) throw new NotFoundException('Encuentro no encontrado');
     await this.gameDays.releaseActiveEncounter(doc.gameDayId, encounterId);
     await this.gameDays.broadcast(doc.gameDayId);
-    return { ...doc.toObject(), xpFailed };
+    return { ...encounterForMaster(doc.toObject()), xpFailed };
   }
 
   private async settle(enc: EncounterDocument, user: AuthenticatedUser, xp: { participantId: string; amount: number }[]): Promise<string[]> {

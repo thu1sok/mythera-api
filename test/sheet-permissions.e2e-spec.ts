@@ -184,6 +184,7 @@ describe('Quién puede escribir en una ficha (API contra Mongo local mythera_e2e
       await ana.emitWithAck('game-day:enter', { gameDayId });
       const aviso = next<any>(ana, 'sheet:changed');
       const path = `/encounters/${enc._id}/participants/${p.id}`;
+      await call('dm', 'POST', `/encounters/${enc._id}/combat`);
       expect((await call('bea', 'POST', `${path}/hp`, { delta: -3, sheet: { hpMax: 20 } })).status).toBe(403);
       expect((await call('dm', 'POST', `${path}/hp`, { delta: -3 })).status).toBe(400);
       expect((await call('dm', 'POST', `${path}/hp`, { delta: -3, sheet: { hpMax: 20 } })).status).toBe(201);

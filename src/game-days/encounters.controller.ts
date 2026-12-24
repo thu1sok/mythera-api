@@ -52,6 +52,12 @@ export class EncountersController {
     return this.encounters.setInitiative(id, req.user, dto.participantId, dto.value, dto.method, dto.dexMod).then((e) => this.encounters.forUser(e, req.user));
   }
 
+  /** «Tirar iniciativas»: las de las criaturas que aún no la tienen. */
+  @Post('encounters/:id/initiative/roll')
+  rollInitiatives(@Param('id') id: string, @Req() req: Req) {
+    return this.encounters.rollInitiatives(id, req.user).then((e) => this.encounters.forUser(e, req.user));
+  }
+
   @Post('encounters/:id/creatures')
   creatures(@Param('id') id: string, @Body() dto: AddCreaturesDto, @Req() req: Req) {
     return this.encounters.addCreatures(id, req.user, dto.creatureId, dto.count ?? 1).then((e) => this.encounters.forUser(e, req.user));

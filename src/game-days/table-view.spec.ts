@@ -1,5 +1,5 @@
 import { Encounter, Participant } from '../schema/game-days/encounter.schema';
-import { encounterForTable, logEntryForTable, participantForTable } from './table-view';
+import { encounterForMaster, encounterForTable, logEntryForTable, participantForTable } from './table-view';
 
 const lobo: Participant = {
   id: 'l', kind: 'creature', name: 'Lobo', initiative: 12, initiativeMethod: 'auto', dexMod: 2, creatureId: 'cr1',
@@ -24,10 +24,24 @@ describe('lo que le llega a quien no es el máster', () => {
   });
 
   it('un campo nuevo del encuentro no sale hasta que alguien lo ponga aposta', () => {
-    const enc = { title: 'La cueva', participants: [lobo], order: ['l'], gone: [{ id: 'x' }], notes: ['secreto'], loQueSea: 1 } as unknown as Encounter;
+    const enc = { title: 'La cueva', participants: [lobo], order: ['l'], round: 1, gone: [{ id: 'x' }], notes: ['secreto'], loQueSea: 1 } as unknown as Encounter;
     const out = encounterForTable(enc);
     expect(out).toEqual(expect.objectContaining({ title: 'La cueva', order: ['l'] }));
     for (const k of ['gone', 'notes', 'loQueSea']) expect(out).not.toHaveProperty(k);
+  });
+
+  it('tirando iniciativas no le llega vida, CA ni estados a nadie; con la ronda 1, a cada cual lo suyo', () => {
+    const caido = { ...lobo, hpCurrent: 0 };
+    const at = (round: number) => ({ round, participants: [caido], order: ['l'], gone: [{ id: 'x', name: 'x', down: true }] }) as unknown as Encounter;
+    for (const view of [encounterForMaster, encounterForTable]) {
+      const out = view(at(0));
+      expect(out.phase).toBe('initiative');
+      expect(out.participants[0]).toEqual(expect.objectContaining({ name: 'Lobo', initiative: 12, armorClass: null, hpCurrent: null, hpMax: null, conditions: [] }));
+      expect(JSON.stringify(out)).not.toContain('"down":true');
+      expect(view(at(1)).phase).toBe('combat');
+    }
+    expect(encounterForMaster(at(1)).participants[0]).toBe(caido);
+    expect(encounterForTable(at(1)).participants[0]).toEqual(expect.objectContaining({ down: true, hpCurrent: null, conditions: ['Cegado'] }));
   });
 
   it('en el registro se ve el golpe; la vida que queda, solo la de un personaje', () => {

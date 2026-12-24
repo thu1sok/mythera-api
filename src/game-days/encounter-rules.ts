@@ -22,6 +22,14 @@ export interface LairRule {
 /** Una guarida pierde los empates (manual): con esto va detrás de cualquiera con su misma iniciativa. */
 export const LAIR_DEX_MOD = -99;
 
+/**
+ * En qué anda el encuentro: `initiative`, se está viendo quién va primero; `combat`, se juega.
+ * No se guarda aparte: sale de la ronda, que es 0 mientras se tiran iniciativas. Con dos
+ * campos podrían contradecirse.
+ */
+export type EncounterPhase = 'initiative' | 'combat';
+export const phaseOf = (e: { round: number }): EncounterPhase => (e.round >= 1 ? 'combat' : 'initiative');
+
 export interface TurnState {
   order: string[];
   round: number;

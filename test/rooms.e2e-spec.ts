@@ -108,7 +108,7 @@ describe('Salas: abrir un encuentro preparado, tesoros y desvincular (Mongo loca
 
     const s = await state();
     expect(s.encounter.participants.map((p: P) => p.name).sort()).toEqual(['Cueva viva', 'Lobo 1', 'Lobo 2', 'Papaya', 'Vinicius']);
-    expect(await person('Lobo 2')).toEqual(expect.objectContaining({ armorClass: 13, hpCurrent: 11, hpMax: 11, initiative: expect.any(Number) }));
+    expect(await person('Lobo 2')).toEqual(expect.objectContaining({ kind: 'creature', initiative: null }));
     expect(await person('Cueva viva')).toEqual(expect.objectContaining({ kind: 'lair', initiative: 20, armorClass: null, hpMax: null }));
     expect((await person('Vinicius')).userId).toBe(id.ana);
     expect((await person('Papaya')).userId).toBeUndefined();
@@ -119,6 +119,50 @@ describe('Salas: abrir un encuentro preparado, tesoros y desvincular (Mongo loca
     expect([r.body.encounterId, r.body.gameDayId]).toEqual([enc, gd]);
     expect((await state()).encounter.participants).toHaveLength(5);
     for (const who of ['ana', 'otrodm']) expect((await open(who)).status).toBe(403);
+  });
+
+  it('tirando iniciativas: ni vidas, ni CA, ni estados a nadie, tampoco al máster, ni por la API ni por el socket', async () => {
+    const [ana, dm] = [await socket('ana'), await socket('dm')];
+    const visto: Record<string, unknown[]> = { ana: [], dm: [] };
+    ana.onAny((...x) => visto.ana.push(x));
+    dm.onAny((...x) => visto.dm.push(x));
+    for (const s of [ana, dm]) await s.emitWithAck('game-day:enter', { gameDayId: gd });
+    const lobo = (await person('Lobo 1')).id;
+    const cifras = (ca: number, max: number, pg: number, conditions: string[]) => live.db.collection('encounters').updateOne({ _id: new Types.ObjectId(enc), 'participants.id': lobo }, { $set: { 'participants.$.armorClass': ca, 'participants.$.hpMax': max, 'participants.$.hpCurrent': pg, 'participants.$.conditions': conditions } });
+    await cifras(99717, 99718, 0, ['Aturdidísimo']);
+    const suya = (await person('Vinicius')).id;
+
+    for (const [quien, id] of [['dm', lobo], ['ana', suya], ['dm', suya]]) {
+      expect((await call(quien, 'POST', `/encounters/${enc}/participants/${id}/hp`, { delta: -1, sheet: { hpMax: 20 } })).status).toBe(409);
+    }
+    visto.ana.push(await call('ana', 'POST', `/encounters/${enc}/initiative`, { participantId: suya, value: 9, method: 'rolled' }));
+    visto.dm.push(await call('dm', 'POST', `/encounters/${enc}/initiative`, { participantId: lobo, value: 7, method: 'typed' }));
+    expect((await call('ana', 'POST', `/encounters/${enc}/initiative/roll`)).status).toBe(403);
+    const tiradas = await call('dm', 'POST', `/encounters/${enc}/initiative/roll`);
+    visto.dm.push(tiradas);
+    for (const quien of ['ana', 'dm']) visto[quien].push(await state(quien), await call(quien, 'GET', `/game-days/${gd}/log`));
+    await new Promise((r) => setTimeout(r, 300));
+
+    for (const quien of ['ana', 'dm']) {
+      const todo = JSON.stringify(visto[quien]);
+      expect(todo).toContain('game-day:state');
+      expect(todo).toContain('"phase":"initiative"');
+      expect(todo).not.toContain('"phase":"combat"');
+      for (const x of ['99717', '99718', 'Aturdidísimo', '"down":true']) expect(todo).not.toContain(x);
+      expect(todo).not.toMatch(/"(armorClass|hpCurrent|hpMax)":\d/);
+    }
+    // Las criaturas se tiran solas; la que el máster escribió se queda como la puso, y nadie tira por un jugador.
+    const de = (name: string) => tiradas.body.participants.find((p: P) => p.name === name);
+    expect(de('Lobo 1')).toEqual(expect.objectContaining({ initiative: 7, initiativeMethod: 'typed' }));
+    expect(de('Lobo 2')).toEqual(expect.objectContaining({ initiative: expect.any(Number), initiativeMethod: 'auto' }));
+    expect(de('Papaya').initiative).toBeNull();
+    expect(de('Cueva viva').initiative).toBe(20);
+
+    // Al empezar la partida aparecen, y a cada cual lo suyo.
+    await cifras(13, 11, 11, []);
+    expect((await call('dm', 'POST', `/encounters/${enc}/combat`)).body.phase).toBe('combat');
+    expect(await person('Lobo 1')).toEqual(expect.objectContaining({ armorClass: 13, hpCurrent: 11, hpMax: 11 }));
+    expect((await state('ana')).encounter).toEqual(expect.objectContaining({ phase: 'combat', participants: expect.arrayContaining([expect.objectContaining({ name: 'Lobo 1', hpCurrent: null, armorClass: null })]) }));
   });
 
   it('a la mesa no le llega nada de lo del máster, ni por la API ni por el socket', async () => {
@@ -198,7 +242,7 @@ describe('Salas: abrir un encuentro preparado, tesoros y desvincular (Mongo loca
     const t = (await master()).treasures[0];
     const to = (await person('Vinicius')).id;
     const rutas: [string, string, unknown?][] = [
-      ['POST', 'combat'], ['POST', 'next'], ['POST', 'previous'], ['POST', 'restart'], ['POST', 'end', {}],
+      ['POST', 'combat'], ['POST', 'initiative/roll'], ['POST', 'next'], ['POST', 'previous'], ['POST', 'restart'], ['POST', 'end', {}],
       ['PUT', 'order', { order: [] }], ['POST', 'creatures', { creatureId: block.creatures[0].creatureId, count: 1 }],
       ['POST', 'notes', { text: 'x' }], ['DELETE', `notes/${(await master()).notes[0].id}`],
       ['POST', `treasures/${t.id}/give`, { participantId: to }],
@@ -216,10 +260,15 @@ describe('Salas: abrir un encuentro preparado, tesoros y desvincular (Mongo loca
     const post = (path: string, body?: unknown) => call('dm', 'POST', `/encounters/${enc}/${path}`, body);
     const turno = (e: { round: number; currentId: string; participants: P[] }) => [e.round, e.participants.find((p) => p.id === e.currentId)?.name];
     const ini = async (name: string, value: number) => post('initiative', { participantId: (await person(name)).id, value, method: 'typed' });
+    /** Reiniciar vuelve a pedir iniciativas: las mismas de antes, y a jugar. */
+    const deNuevo = async () => {
+      await post('restart');
+      await ini('Vinicius', 18); await ini('Papaya', 15); await ini('Lobo 1', 12); await ini('Lobo 2', 10);
+      return post('combat');
+    };
 
     it('se salta a una criatura a 0 pero no a un personaje a 0, y la guarida cambia de sitio en su ronda', async () => {
-      await ini('Vinicius', 18); await ini('Papaya', 15); await ini('Lobo 1', 12); await ini('Lobo 2', 10);
-      expect(turno((await post('combat')).body)).toEqual([1, 'Cueva viva']);
+      expect(turno((await deNuevo()).body)).toEqual([1, 'Cueva viva']);
       await post(`participants/${(await person('Lobo 1')).id}/hp`, { delta: -99 });
       await call('ana', 'POST', `/character-sheets/${vini.sheetId}/hp`, { delta: -99, hpMax: 20 });
       // Vinicius está a 0: le toca igual, que es cuando tira su salvación contra muerte.
@@ -246,10 +295,10 @@ describe('Salas: abrir un encuentro preparado, tesoros y desvincular (Mongo loca
         [{ 'state.exhaustion': 6 }, { 'state.exhaustion': 5 }],
       ]) {
         await pon(muerto);
-        await post('restart');
+        await deNuevo();
         expect(turno((await post('next')).body)).toEqual([1, 'Papaya']);
         await pon(vivo);
-        await post('restart');
+        await deNuevo();
         expect(turno((await post('next')).body)).toEqual([1, 'Vinicius']);
       }
       await pon({ 'state.exhaustion': 0 });
@@ -265,10 +314,20 @@ describe('Salas: abrir un encuentro preparado, tesoros y desvincular (Mongo loca
       expect((await person('Cueva viva')).initiative).toBe(11);
     });
 
-    it('reiniciar vuelve a la ronda 1 sin curar a nadie', async () => {
+    it('reiniciar vuelve a tirar iniciativas, con la guarida en la suya, sin curar a nadie', async () => {
       for (let i = 0; i < 6; i++) await post('next');
-      const r = await post('restart');
-      expect(turno(r.body)).toEqual([1, 'Vinicius']);
+      expect((await person('Cueva viva')).initiative).toBe(-5);
+      const r = (await post('restart')).body;
+      expect([r.phase, r.round, r.currentId, r.combatStartedAt]).toEqual(['initiative', 0, null, undefined]);
+      expect(r.participants.map((p: P) => [p.name, p.initiative]).sort()).toEqual([['Cueva viva', 11], ['Lobo 1', null], ['Lobo 2', null], ['Papaya', null], ['Vinicius', null]]);
+      expect(r.participants.find((p: P) => p.id === r.order[0]).name).toBe('Cueva viva');
+      for (const p of r.participants) expect([p.armorClass, p.hpCurrent, p.hpMax]).toEqual([null, null, null]);
+      for (const ruta of ['next', 'previous', 'restart']) expect((await post(ruta)).status).toBe(409);
+      // Se empieza sin haber tirado: las criaturas entran con la suya, y los jugadores cuando la den.
+      const c = (await post('combat')).body;
+      expect(c.participants.filter((p: P) => p.initiative === null).map((p: P) => p.name).sort()).toEqual(['Papaya', 'Vinicius']);
+      expect((await deNuevo()).status).toBe(201);
+      expect(turno((await state()).encounter)).toEqual([1, 'Vinicius']);
       expect((await person('Lobo 1')).hpCurrent).toBe(0);
       expect((await sheet(vini)).state.hpCurrent).toBe(5);
     });
@@ -401,6 +460,7 @@ describe('Salas: abrir un encuentro preparado, tesoros y desvincular (Mongo loca
 
     it('el reparto que se propone: cada criatura con sus PX y si cayó, también la que ya se quitó', async () => {
       const idDe = async (n: string) => (await person(n)).id;
+      await post('combat');
       await post(`participants/${await idDe('Lobo 1')}/hp`, { delta: -99 });
       await call('dm', 'DELETE', `/encounters/${enc}/participants/${await idDe('Lobo 1')}`);
       await post(`participants/${await idDe('Lobo 2')}/hp`, { delta: -3 });

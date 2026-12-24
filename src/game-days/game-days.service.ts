@@ -13,7 +13,7 @@ import { GameChatMessage, GameLogEntry, GameLogType } from '../schema/game-days/
 import { RealtimeService } from '../realtime/realtime.service';
 import { SheetChangesService } from '../realtime/sheet-changes.service';
 import { SheetPermissionsService } from '../sheet-permissions/sheet-permissions.service';
-import { encounterForTable, logEntryForTable } from './table-view';
+import { encounterForMaster, encounterForTable, logEntryForTable } from './table-view';
 import { PartyMovesService } from '../realtime/party-moves.service';
 
 export const displayName = (u: AuthenticatedUser) => u.displayName || u.username;
@@ -87,7 +87,7 @@ export class GameDaysService implements OnModuleInit {
       this.chatPage(id),
       this.partyOf(gd),
     ]);
-    return { gameDay: gd.toObject(), encounter: encounter && (this.isMaster(gd, user) ? encounter : encounterForTable(encounter)), endedEncounters: encounters, chat, party };
+    return { gameDay: gd.toObject(), encounter: encounter && (this.isMaster(gd, user) ? encounterForMaster(encounter) : encounterForTable(encounter)), endedEncounters: encounters, chat, party };
   }
 
   /**
@@ -456,7 +456,7 @@ export class GameDaysService implements OnModuleInit {
       gd.activeEncounterId ? this.encounters.findById(gd.activeEncounterId).lean().exec() : null,
       this.partyOf(gd),
     ]);
-    this.realtime.toGameDaySplit(gameDayId, gd.ownerUserId, 'game-day:state', { gameDay: gd, encounter, party }, { gameDay: gd, encounter: encounter && encounterForTable(encounter), party });
+    this.realtime.toGameDaySplit(gameDayId, gd.ownerUserId, 'game-day:state', { gameDay: gd, encounter: encounter && encounterForMaster(encounter), party }, { gameDay: gd, encounter: encounter && encounterForTable(encounter), party });
   }
 
   /** Marca el encuentro activo solo si no hay otro: uno a la vez. */

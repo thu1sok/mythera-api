@@ -66,7 +66,7 @@ describe('Encuentro en vivo (API + socket, contra Mongo local mythera_e2e)', () 
     for (const w of wolves) {
       expect(w.initiative).toBeGreaterThanOrEqual(5);
       expect(w.initiative).toBeLessThanOrEqual(24);
-      expect([w.armorClass, w.hpCurrent, w.hpMax, w.dexMod, w.initiativeMethod]).toEqual([13, 11, 11, 2, 'auto']);
+      expect([w.armorClass, w.hpCurrent, w.hpMax, w.dexMod, w.initiativeMethod]).toEqual([null, null, null, 2, 'auto']);
     }
     // Empate a 15: Tuno (DES +3) va antes que Papaya (DES +1).
     const order = names(c.body);
@@ -92,6 +92,8 @@ describe('Encuentro en vivo (API + socket, contra Mongo local mythera_e2e)', () 
   it('turnero: empezar, siguiente, la vuelta sube la ronda, atrás deshace', async () => {
     let r = await api(live.base, dm, 'POST', `/encounters/${encId}/combat`);
     expect([r.body.round, current(r.body)]).toEqual([1, 'Papaya']);
+    const lobo = r.body.participants.find((p: any) => p.name === 'Lobo 1');
+    expect([lobo.armorClass, lobo.hpCurrent, lobo.hpMax]).toEqual([13, 11, 11]);
     for (let i = 0; i < 4; i++) r = await api(live.base, dm, 'POST', `/encounters/${encId}/next`);
     expect([r.body.round, current(r.body)]).toEqual([2, 'Papaya']);
     r = await api(live.base, dm, 'POST', `/encounters/${encId}/previous`);
