@@ -100,7 +100,7 @@ export class EncountersController {
 
   @Post('encounters/:id/participants/:pid/hp')
   hp(@Param('id') id: string, @Param('pid') pid: string, @Body() dto: HpChangeDto, @Req() req: Req) {
-    return this.encounters.changeHp(id, req.user, pid, dto.delta, dto.sheet).then((e) => this.encounters.forUser(e, req.user));
+    return this.encounters.changeHp(id, req.user, pid, dto.delta, dto.sheet, dto.roll).then((e) => this.encounters.forUser(e, req.user));
   }
 
   @Post('encounters/:id/participants/:pid/conditions')

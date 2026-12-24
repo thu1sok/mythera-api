@@ -38,9 +38,9 @@ export function encounterForTable(e: Encounter & { _id?: unknown }) {
   return { _id, gameDayId, campaignId, title, blockId, adventureTitle, campaignTitle, status, phase, order, round, currentId, summary, startedAt, combatStartedAt, endedAt, participants };
 }
 
-/** En el registro, el golpe sí; cuánta vida le queda, solo si es un personaje. */
+/** En el registro, el golpe y sus dados sí; cuánta vida le queda, solo si es un personaje. */
 export function logEntryForTable<T extends Pick<GameLogEntry, 'type' | 'data'>>(e: T): T {
-  if (e.type === 'damage' || e.type === 'healing') return e.data?.kind === 'character' ? e : { ...e, data: { amount: e.data?.amount } };
+  if (e.type === 'damage' || e.type === 'healing') return e.data?.kind === 'character' ? e : { ...e, data: { amount: e.data?.amount, ...(e.data?.roll ? { roll: e.data.roll } : {}) } };
   if (e.type === 'participant-added') {
     const { creatureId: _fuera, ...data } = e.data ?? {};
     return { ...e, data };

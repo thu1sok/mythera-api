@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import { SheetHpRulesDto } from '../character-sheets/dto';
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsMongoId, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsMongoId, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 
 export class OpenGameDayDto {
   @IsOptional() @IsString() @MaxLength(120)
@@ -80,10 +80,23 @@ export class SetOrderDto {
   order!: string[];
 }
 
+/** La tirada de la calculadora: lo que se escribió y lo que salió en cada dado (negativo, si se restaba). */
+export class HpRollDto {
+  @Matches(/^(\d{1,4}|\d{0,2}d\d{1,3})([+-](\d{1,4}|\d{0,2}d\d{1,3}))*$/) @MaxLength(28)
+  expression!: string;
+
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(400) @IsInt({ each: true }) @Min(-100, { each: true }) @Max(100, { each: true })
+  dice!: number[];
+}
+
 export class HpChangeDto {
   /** Negativo, daño; positivo, curación. */
   @Type(() => Number) @IsInt() @Min(-9999) @Max(9999)
   delta!: number;
+
+  /** Si la cifra salió de unos dados, cuáles: es para el registro. */
+  @IsOptional() @ValidateNested() @Type(() => HpRollDto)
+  roll?: HpRollDto;
 
   /** Solo si es un personaje: lo que hay que saber de su ficha, que calcula el front. */
   @IsOptional() @ValidateNested() @Type(() => SheetHpRulesDto)

@@ -48,6 +48,8 @@ describe('lo que le llega a quien no es el máster', () => {
     const data = { amount: 4, before: 11, after: 7, max: 11 };
     expect(logEntryForTable({ type: 'damage', data }).data).toEqual({ amount: 4 });
     expect(logEntryForTable({ type: 'healing', data }).data).toEqual({ amount: 4 });
+    const roll = { expression: '1d6+2', dice: [2] };
+    expect(logEntryForTable({ type: 'damage', data: { ...data, roll } }).data).toEqual({ amount: 4, roll });
     expect(logEntryForTable({ type: 'damage', data: { ...data, kind: 'character' } }).data).toEqual({ ...data, kind: 'character' });
     expect(logEntryForTable({ type: 'participant-added', data: { kind: 'creature', creatureId: 'cr1' } }).data).toEqual({ kind: 'creature' });
   });

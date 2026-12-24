@@ -119,6 +119,17 @@ describe('Encuentro en vivo (API + socket, contra Mongo local mythera_e2e)', () 
     expect(r.body.participants.find((p: any) => p.id === lobo).hpCurrent).toBe(0);
     r = await api(live.base, dm, 'POST', `/encounters/${encId}/participants/${lobo}/hp`, { delta: 50 });
     expect(r.body.participants.find((p: any) => p.id === lobo).hpCurrent).toBe(11);
+    // La tirada queda en el registro, no solo la cifra; y lo que no es una tirada no entra.
+    const roll = { expression: '4d6+2', dice: [1, 1, 3, 2] };
+    await api(live.base, dm, 'POST', `/encounters/${encId}/participants/${lobo}/hp`, { delta: -9, roll });
+    await api(live.base, dm, 'POST', `/encounters/${encId}/participants/${lobo}/hp`, { delta: 9, roll });
+    for (const who of [dm, ana]) {
+      const log = (await api(live.base, who, 'GET', `/game-days/${gameDayId}/log`)).body;
+      expect(log.slice(-2).map((l: any) => [l.type, l.data.amount, l.data.roll])).toEqual([['damage', 9, roll], ['healing', 9, roll]]);
+    }
+    for (const bad of [{ expression: '<b>', dice: [1] }, { expression: '1d6', dice: ['x'] }, { expression: '1d6', dice: [] }]) {
+      expect((await api(live.base, dm, 'POST', `/encounters/${encId}/participants/${lobo}/hp`, { delta: -1, roll: bad })).status).toBe(400);
+    }
     expect((await api(live.base, dm, 'POST', `/encounters/${encId}/participants/${pid(enc, 'Tuno')}/hp`, { delta: -1 })).status).toBe(400);
     expect((await api(live.base, ana, 'POST', `/encounters/${encId}/participants/${lobo}/hp`, { delta: -1 })).status).toBe(403);
     r = await api(live.base, dm, 'POST', `/encounters/${encId}/participants/${lobo}/conditions`, { add: 'Derribado' });

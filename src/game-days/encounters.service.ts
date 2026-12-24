@@ -7,6 +7,7 @@ import { EventBlock } from '../schema/campaigns/campaign.schema';
 import { CompendiumCreaturesService } from '../compendium-creatures/compendium-creatures.service';
 import { SheetOrdersService } from '../character-sheets/sheet-orders.service';
 import { SheetHpRulesDto } from '../character-sheets/dto';
+import { HpRollDto } from './dto';
 import { GameDayDocument, GamePlayer } from '../schema/game-days/game-day.schema';
 import { Encounter, EncounterDocument, EncounterTreasure, Participant } from '../schema/game-days/encounter.schema';
 import { GameDaysService, LogDraft } from './game-days.service';
@@ -460,7 +461,8 @@ export class EncountersService implements OnModuleInit {
    * vive en el encuentro; la de un personaje es la de su ficha, y va allí como orden.
    * Mientras se tiran iniciativas no se toca: ni se ve, ni puede salir por el registro.
    */
-  async changeHp(encounterId: string, user: AuthenticatedUser, participantId: string, delta: number, sheetRules?: SheetHpRulesDto) {
+  async changeHp(encounterId: string, user: AuthenticatedUser, participantId: string, delta: number, sheetRules?: SheetHpRulesDto, roll?: HpRollDto) {
+    const rolled = roll ? { roll: { expression: roll.expression, dice: roll.dice } } : {};
     const target = await this.sheetTarget(encounterId, participantId);
     if (target) {
       this.requireCombat(target.enc);
@@ -468,7 +470,7 @@ export class EncountersService implements OnModuleInit {
       const { before, after } = await this.sheetOrders.vida(target.p.sheetId!, user, delta, sheetRules);
       if (delta !== 0) {
         await this.logSheet(target.enc, user, target.p, [
-          { type: delta < 0 ? 'damage' : 'healing', data: { amount: Math.abs(delta), before: before.hpCurrent, after: after.hpCurrent, max: sheetRules.hpMax, kind: 'character' } },
+          { type: delta < 0 ? 'damage' : 'healing', data: { amount: Math.abs(delta), before: before.hpCurrent, after: after.hpCurrent, max: sheetRules.hpMax, kind: 'character', ...rolled } },
         ]);
       }
       return target.enc;
@@ -482,7 +484,7 @@ export class EncountersService implements OnModuleInit {
       p.hpCurrent = Math.max(0, Math.min(p.hpMax, before + delta));
       enc.markModified('participants');
       const amount = Math.abs(delta);
-      return [{ type: delta < 0 ? 'damage' : 'healing', participantId: p.id, participantName: p.name, data: { amount, before, after: p.hpCurrent, max: p.hpMax } }];
+      return [{ type: delta < 0 ? 'damage' : 'healing', participantId: p.id, participantName: p.name, data: { amount, before, after: p.hpCurrent, max: p.hpMax, ...rolled } }];
     });
   }
 
