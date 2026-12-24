@@ -342,7 +342,9 @@ describe('Salas: abrir un encuentro preparado, tesoros y desvincular (Mongo loca
     it('quitarla con el turno suyo pasa al siguiente', async () => {
       original = (await master()).lair;
       let e = (await state()).encounter;
-      while (e.participants.find((p: P) => p.id === e.currentId).kind !== 'lair') e = (await call('dm', 'POST', `/encounters/${enc}/next`)).body;
+      const lairId = (await person(original.title)).id;
+      for (let i = 0; i < 6 && e.currentId !== lairId; i++) e = (await call('dm', 'POST', `/encounters/${enc}/next`)).body;
+      expect(e.currentId).toBe(lairId);
       expect((await put(null)).body.lair).toBeNull();
       e = (await state()).encounter;
       expect(e.participants.map((p: P) => p.kind)).not.toContain('lair');
@@ -383,7 +385,8 @@ describe('Salas: abrir un encuentro preparado, tesoros y desvincular (Mongo loca
     });
 
     it('con la ronda pasada entra ya en su segunda iniciativa', async () => {
-      while ((await state()).encounter.round < 2) await call('dm', 'POST', `/encounters/${enc}/next`);
+      for (let i = 0; i < 6 && (await state()).encounter.round < 2; i++) await call('dm', 'POST', `/encounters/${enc}/next`);
+      expect((await state()).encounter.round).toBe(2);
       await put({ title: 'Tarde', initiative: 20, fromRound: 2, laterInitiative: -5 });
       expect((await person('Tarde')).initiative).toBe(-5);
       await put(original);
