@@ -2,8 +2,9 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Error as MongooseError } from 'mongoose';
 import { randomUUID } from 'crypto';
 import { AuthenticatedUser } from '../auth/active-user';
-import { findEncounterBlock } from '../campaigns/encounter-plan';
-import { EventBlock } from '../schema/campaigns/campaign.schema';
+import { LairPlanDto } from '../campaigns/dto/campaign.dto';
+import { findEncounterBlock, normalizeLair } from '../campaigns/encounter-plan';
+import { EventBlock, LairPlan } from '../schema/campaigns/campaign.schema';
 import { CompendiumCreaturesService } from '../compendium-creatures/compendium-creatures.service';
 import { SheetOrdersService } from '../character-sheets/sheet-orders.service';
 import { SheetHpRulesDto } from '../character-sheets/dto';
@@ -60,6 +61,18 @@ function fromCreature(creature: Bestiary, creatureId: string, count: number, tak
     conditions: [],
     addedAt: new Date(),
   }));
+}
+
+const lairName = (plan: LairPlan) => plan.title || 'Guarida';
+
+/** La guarida como una fila más del orden: ni vida, ni CA; solo cuándo actúa en la ronda que sea. */
+function fromLair(plan: LairPlan, round: number): Participant {
+  const { initiative, fromRound, laterInitiative } = plan;
+  const lair = { initiative, fromRound, laterInitiative };
+  return {
+    id: randomUUID(), kind: 'lair', name: lairName(plan), initiative: lairInitiativeAt(lair, round), initiativeMethod: 'auto', dexMod: LAIR_DEX_MOD,
+    lair, armorClass: null, hpCurrent: null, hpMax: null, conditions: [], addedAt: new Date(),
+  };
 }
 
 /** Un participante a partir de quien está sentado en la mesa. */
@@ -185,13 +198,7 @@ export class EncountersService implements OnModuleInit {
       if (!creature) missingCreatures += ref.quantity;
       else extras.push(...fromCreature(creature, ref.creatureId, Math.min(20, ref.quantity), extras.map((p) => p.name), false));
     }
-    if (block.lair) {
-      const { initiative, fromRound, laterInitiative } = block.lair;
-      extras.push({
-        id: randomUUID(), kind: 'lair', name: block.lair.title || 'Guarida', initiative, initiativeMethod: 'auto', dexMod: LAIR_DEX_MOD,
-        lair: { initiative, fromRound, laterInitiative }, armorClass: null, hpCurrent: null, hpMax: null, conditions: [], addedAt: new Date(),
-      });
-    }
+    if (block.lair) extras.push(fromLair(block.lair, 0));
     const { treasures, treasuresClosed } = await this.treasuresFor(campaignId, block);
     const enc = await this.create(gd, user, {
       title: block.title || 'Encuentro',
@@ -537,6 +544,44 @@ export class EncountersService implements OnModuleInit {
     await this.asMaster(encounterId, user, false);
     const doc = await this.gameDays.encounterModel().findById(encounterId).select('+lair +notes +treasures').lean().exec();
     return { encounterId, lair: doc?.lair ?? null, notes: doc?.notes ?? [], treasures: doc?.treasures ?? [] };
+  }
+
+  /**
+   * La guarida de esta sala: ponerla, cambiarla o quitarla cuando sea. El bloque de la aventura
+   * no se toca, igual que con las notas y los tesoros. Lo que hace no sale en el registro.
+   */
+  async setLair(encounterId: string, user: AuthenticatedUser, dto: LairPlanDto | null) {
+    const plan = normalizeLair(dto);
+    const enc = await this.mutate(encounterId, user, { masterOnly: true }, async (e) => {
+      e.lair = plan;
+      const p = e.participants.find((x) => x.kind === 'lair');
+      if (!plan) {
+        if (!p) return [];
+        const before = e.round;
+        applyTurn(e, removeFromTurns(turnOf(e), p.id, await this.standing(e)));
+        e.participants = e.participants.filter((x) => x.id !== p.id);
+        const drafts: LogDraft[] = [{ type: 'participant-removed', participantId: p.id, participantName: p.name, data: { kind: 'lair', round: before } }];
+        if (e.round !== before) drafts.push({ type: 'round-started', data: { round: e.round } });
+        return drafts;
+      }
+      const fresh = fromLair(plan, e.round);
+      if (!p) {
+        e.participants.push(fresh);
+        e.order = placeInOrder(e.order, entryOf(fresh), byIdOf(e));
+        if (phaseOf(e) === 'combat' && !e.currentId) e.currentId = fresh.id;
+        return [{ type: 'participant-added', participantId: fresh.id, participantName: fresh.name, data: { kind: 'lair', midCombat: phaseOf(e) === 'combat' } }];
+      }
+      // Cambiar el texto no la mueve de donde el máster la haya arrastrado; cambiar cuándo actúa, sí.
+      const moved = p.initiative !== fresh.initiative;
+      p.name = fresh.name;
+      p.lair = fresh.lair;
+      p.initiative = fresh.initiative;
+      if (moved) e.order = placeInOrder(e.order, entryOf(p), byIdOf(e));
+      e.markModified('participants');
+      return [];
+    });
+    this.gameDays.masterChanged(enc.gameDayId, encounterId);
+    return this.master(encounterId, user);
   }
 
   async addNote(encounterId: string, user: AuthenticatedUser, text: string) {

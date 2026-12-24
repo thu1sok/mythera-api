@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
+import { LairPlanDto } from '../campaigns/dto/campaign.dto';
 import { SheetHpRulesDto } from '../character-sheets/dto';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsMongoId, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsDefined, IsIn, IsInt, IsMongoId, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
 
 export class OpenGameDayDto {
   @IsOptional() @IsString() @MaxLength(120)
@@ -119,6 +120,12 @@ export class OpenRoomDto {
   /** El bloque de encuentro de la aventura. */
   @IsString() @MinLength(1) @MaxLength(100)
   blockId!: string;
+}
+
+export class SetLairDto {
+  /** `null` la quita. */
+  @ValidateIf((o: SetLairDto) => o.lair !== null) @IsDefined() @ValidateNested() @Type(() => LairPlanDto)
+  lair!: LairPlanDto | null;
 }
 
 export class GiveTreasureDto {

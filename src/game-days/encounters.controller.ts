@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Req } from '@nestjs/common';
 import { AuthenticatedUser } from '../auth/active-user';
-import { AddCreaturesDto, AddManualParticipantDto, ConditionDto, EndEncounterDto, GiveTreasureDto, HpChangeDto, NoteDto, OpenRoomDto, SetInitiativeDto, SetOrderDto, StartEncounterDto } from './dto';
+import { AddCreaturesDto, AddManualParticipantDto, ConditionDto, EndEncounterDto, GiveTreasureDto, HpChangeDto, NoteDto, OpenRoomDto, SetInitiativeDto, SetLairDto, SetOrderDto, StartEncounterDto } from './dto';
 import { EncountersService } from './encounters.service';
 
 type Req = { user: AuthenticatedUser };
@@ -25,6 +25,12 @@ export class EncountersController {
   @Get('encounters/:id/master')
   master(@Param('id') id: string, @Req() req: Req) {
     return this.encounters.master(id, req.user);
+  }
+
+  /** Ponerle guarida al encuentro, cambiarla o quitarla, también con el combate empezado. */
+  @Put('encounters/:id/lair')
+  setLair(@Param('id') id: string, @Body() dto: SetLairDto, @Req() req: Req) {
+    return this.encounters.setLair(id, req.user, dto.lair);
   }
 
   @Post('encounters/:id/notes')

@@ -244,6 +244,7 @@ describe('Salas: abrir un encuentro preparado, tesoros y desvincular (Mongo loca
     const rutas: [string, string, unknown?][] = [
       ['POST', 'combat'], ['POST', 'initiative/roll'], ['POST', 'next'], ['POST', 'previous'], ['POST', 'restart'], ['POST', 'end', {}],
       ['PUT', 'order', { order: [] }], ['POST', 'creatures', { creatureId: block.creatures[0].creatureId, count: 1 }],
+      ['PUT', 'lair', { lair: null }], ['PUT', 'lair', { lair: { initiative: 5 } }],
       ['POST', 'notes', { text: 'x' }], ['DELETE', `notes/${(await master()).notes[0].id}`],
       ['POST', `treasures/${t.id}/give`, { participantId: to }],
       ['POST', `participants/${(await person('Lobo 1')).id}/hp`, { delta: -5 }],
@@ -330,6 +331,63 @@ describe('Salas: abrir un encuentro preparado, tesoros y desvincular (Mongo loca
       expect(turno((await state()).encounter)).toEqual([1, 'Vinicius']);
       expect((await person('Lobo 1')).hpCurrent).toBe(0);
       expect((await sheet(vini)).state.hpCurrent).toBe(5);
+    });
+  });
+
+  describe('la guarida desde dentro', () => {
+    const put = (lair: unknown, who = 'dm') => call(who, 'PUT', `/encounters/${enc}/lair`, { lair });
+    const orden = (e: { order: string[]; participants: P[] }) => e.order.map((x) => e.participants.find((p) => p.id === x)!.name);
+    let original: any;
+
+    it('quitarla con el turno suyo pasa al siguiente', async () => {
+      original = (await master()).lair;
+      let e = (await state()).encounter;
+      while (e.participants.find((p: P) => p.id === e.currentId).kind !== 'lair') e = (await call('dm', 'POST', `/encounters/${enc}/next`)).body;
+      expect((await put(null)).body.lair).toBeNull();
+      e = (await state()).encounter;
+      expect(e.participants.map((p: P) => p.kind)).not.toContain('lair');
+      expect(e.order).toHaveLength(4);
+      expect(e.order).toContain(e.currentId);
+      expect((await master()).lair).toBeNull();
+    });
+
+    it('se añade a mitad de partida, en su sitio de esta ronda, sin mover el turno; a la mesa solo le llega cuándo actúa', async () => {
+      const antes = (await state()).encounter;
+      const ana = await socket('ana');
+      const visto: unknown[] = [];
+      ana.onAny((...x) => visto.push(x));
+      await ana.emitWithAck('game-day:enter', { gameDayId: gd });
+      const plan = { title: 'Cripta', initiative: 16, fromRound: null, laterInitiative: null, blocks: [{ title: 'Manos frías', descriptionHtml: '<p>Suben del suelo</p>', checkKind: 'save', checkTarget: 'Fuerza', dc: 13, successText: 'Nada', failureText: 'Apresado' }] };
+      const r = await put(plan);
+      expect(r.status).toBe(200);
+      expect(r.body.lair).toEqual(expect.objectContaining({ title: 'Cripta', blocks: [expect.objectContaining({ title: 'Manos frías', dc: 13 })] }));
+      const e = (await state()).encounter;
+      expect([e.round, e.currentId]).toEqual([antes.round, antes.currentId]);
+      expect(orden(e)).toEqual(['Vinicius', 'Cripta', 'Papaya', 'Lobo 1', 'Lobo 2']);
+      await new Promise((x) => setTimeout(x, 200));
+      visto.push(await state('ana'), await call('ana', 'GET', `/game-days/${gd}/log`));
+      expect(JSON.stringify(visto)).toContain('Cripta');
+      for (const x of ['Manos frías', 'Suben del suelo', 'Apresado']) expect(JSON.stringify(visto)).not.toContain(x);
+    });
+
+    it('cambiarla no la duplica: el texto no la mueve de donde está, la iniciativa sí', async () => {
+      const ids = (await state()).encounter.order;
+      const guarida = (await person('Cripta')).id;
+      const arrastrado = [guarida, ...ids.filter((x: string) => x !== guarida)];
+      await call('dm', 'PUT', `/encounters/${enc}/order`, { order: arrastrado });
+      await put({ title: 'Cripta helada', initiative: 16 });
+      expect((await state()).encounter.order).toEqual(arrastrado);
+      await put({ title: 'Cripta helada', initiative: 11 });
+      expect(orden((await state()).encounter)).toEqual(['Vinicius', 'Papaya', 'Lobo 1', 'Cripta helada', 'Lobo 2']);
+      for (const malo of [undefined, 'x', { title: 'sin iniciativa' }, { initiative: 99 }]) expect([malo, (await put(malo)).status]).toEqual([malo, 400]);
+    });
+
+    it('con la ronda pasada entra ya en su segunda iniciativa', async () => {
+      while ((await state()).encounter.round < 2) await call('dm', 'POST', `/encounters/${enc}/next`);
+      await put({ title: 'Tarde', initiative: 20, fromRound: 2, laterInitiative: -5 });
+      expect((await person('Tarde')).initiative).toBe(-5);
+      await put(original);
+      expect((await master()).lair.blocks[0].title).toBe('Temblor de raíces');
     });
   });
 
