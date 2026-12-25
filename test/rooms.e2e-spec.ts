@@ -549,6 +549,8 @@ describe('Salas: abrir un encuentro preparado, tesoros y desvincular (Mongo loca
       expect(await seen('dm', 'Lobo 2')).toEqual([10, null]);
       expect(await pass(4)).toEqual(['1 Papaya', '1 Lobo 1', '1 Lobo 2', '2 Papaya']);
       expect(await seen('ana', 'Vinicius')).toEqual([5, null]);
+      // Aplicada, tampoco se queda en la base.
+      expect((await raw()).participants.map((p: { nextInitiative: unknown }) => p.nextInitiative)).toEqual([null, null, null, null]);
       // La guarida con cambio previsto en su plan lo dice igual, una ronda antes.
       await put({ title: 'Cueva', initiative: 20, fromRound: 3, laterInitiative: 1 });
       expect([await seen('ana', 'Cueva'), await seen('dm', 'Cueva')]).toEqual([[20, 1], [20, 1]]);

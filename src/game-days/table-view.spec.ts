@@ -40,8 +40,19 @@ describe('lo que le llega a quien no es el máster', () => {
       expect(JSON.stringify(out)).not.toContain('"down":true');
       expect(view(at(1)).phase).toBe('combat');
     }
-    expect(encounterForMaster(at(1)).participants[0]).toBe(fallen);
+    expect(encounterForMaster(at(1)).participants[0]).toEqual({ ...fallen, nextInitiative: null });
     expect(encounterForTable(at(1)).participants[0]).toEqual(expect.objectContaining({ down: true, hpCurrent: null, conditions: ['Cegado'] }));
+  });
+
+  it('la iniciativa de la próxima ronda la ve toda la mesa, solo en combate y solo si cambia; quién ha jugado ya, no viaja', () => {
+    const at = (round: number, over: object) => ({ participants: [{ ...wolf, ...over }], order: ['l'], round, currentId: null, playedIds: ['l'] }) as never;
+    for (const view of [encounterForMaster, encounterForTable]) {
+      const next = (round: number, over: object) => view(at(round, over)).participants[0].nextInitiative;
+      expect([next(2, { nextInitiative: 20 }), next(2, { nextInitiative: 12 }), next(2, {}), next(0, { nextInitiative: 20 })]).toEqual([20, null, null, null]);
+      const lair = { kind: 'lair', lair: { initiative: 12, fromRound: 3, laterInitiative: 5 } };
+      expect([next(1, lair), next(2, lair)]).toEqual([null, 5]);
+    }
+    expect(encounterForTable(at(2, {}))).not.toHaveProperty('playedIds');
   });
 
   it('en el registro se ve el golpe; la vida que queda, solo la de un personaje', () => {
