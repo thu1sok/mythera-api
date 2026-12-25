@@ -1,4 +1,4 @@
-import { autoOrder, LAIR_DEX_MOD, lairInitiativeAt, nextTurn, OrderEntry, placeInOrder, previousTurn, removeFromTurns, startCombat, TurnState, validateManualOrder } from './encounter-rules';
+import { autoOrder, LAIR_DEX_MOD, lairInitiativeAt, moveLair, nextTurn, OrderEntry, placeInOrder, previousTurn, removeFromTurns, startCombat, turnAfterReorder, TurnState, validateManualOrder } from './encounter-rules';
 
 const e = (id: string, initiative: number | null, dexMod = 0): OrderEntry => ({ id, initiative, dexMod });
 const mapOf = (...xs: OrderEntry[]) => new Map(xs.map((x) => [x.id, x]));
@@ -200,5 +200,107 @@ describe('la guarida actúa en su iniciativa fija', () => {
   it('mientras su iniciativa no cambie, se queda donde el máster la haya arrastrado', () => {
     const s = nextTurn({ order: ['a', 'g'], round: 1, currentId: 'g' }, mapOf(lair, e('a', 5)));
     expect(s.order).toEqual(['a', 'g']);
+  });
+});
+
+describe('la guarida con la partida en marcha: nadie pierde ni repite turno', () => {
+  const people = [e('a', 20), e('b', 15), e('c', 10), e('d', 5)];
+  const lairAt = (initiative: number): OrderEntry => ({ id: 'g', initiative, dexMod: LAIR_DEX_MOD, lair: { initiative } });
+  const slots = [22, 20, 17, 12, 7, 2];
+  const pairs = slots.flatMap((from) => slots.filter((to) => to !== from).map((to) => [from, to] as const));
+  /** Quién juega, en orden, desde después del turno de ahora hasta que acaba la ronda. */
+  const restOfRound = (s: TurnState, byId: Map<string, OrderEntry>) => {
+    const out: string[] = [];
+    for (let t = nextTurn(s, byId); t.round === s.round && out.length < 20; t = nextTurn(t, byId)) out.push(t.currentId!);
+    return out;
+  };
+  const sorted = (xs: string[]) => [...xs].sort();
+
+  it.each(slots)('añadirla a %i en cualquier turno: los demás siguen igual, y ella entra en esta ronda solo si aún no ha pasado su sitio', (at) => {
+    const all = mapOf(...people, lairAt(at));
+    const order = ['a', 'b', 'c', 'd'];
+    for (const currentId of order) {
+      const before: TurnState = { order, round: 2, currentId };
+      const after = { ...before, order: placeInOrder(order, lairAt(at), all) };
+      const rest = restOfRound(after, all);
+      expect(rest.filter((x) => x !== 'g')).toEqual(restOfRound(before, mapOf(...people)));
+      expect(rest.includes('g')).toBe(at <= people.find((x) => x.id === currentId)!.initiative!);
+      expect(after.order).toEqual(autoOrder([...all.values()]));
+    }
+  });
+
+  it.each(pairs)('cambiarla de %i a %i en cualquier turno: juegan los que faltaban, y en la ronda siguiente está en su sitio', (from, to) => {
+    const before = mapOf(...people, lairAt(from));
+    const order = autoOrder([...before.values()]);
+    const final = autoOrder([...people, lairAt(to)]);
+    for (const currentId of order) {
+      const state: TurnState = { order, round: 2, currentId };
+      const moved = moveLair(state, lairAt(to), mapOf(...people, lairAt(to)));
+      // Mientras espera, conserva su número viejo y ya lleva la regla nueva.
+      const now = mapOf(...people, moved ? lairAt(to) : { ...lairAt(from), lair: { initiative: to } });
+      let s: TurnState = { ...state, order: moved ?? order };
+      if (moved) expect(moved).toEqual(final);
+      expect([currentId, sorted(restOfRound(s, now))]).toEqual([currentId, sorted(restOfRound(state, before))]);
+      while (s.round === 2) s = nextTurn(s, now);
+      expect(s).toEqual({ order: final, round: 3, currentId: final[0] });
+    }
+  });
+
+  it('solo espera si hace falta: si no cruza el turno, se mueve ya', () => {
+    const at = (currentId: string, to: number) => moveLair({ order: ['a', 'g', 'b', 'c', 'd'], round: 2, currentId }, lairAt(to), mapOf(...people, lairAt(to)));
+    expect(at('a', 7)).toEqual(['a', 'b', 'c', 'g', 'd']);
+    expect(at('d', 22)).toEqual(['g', 'a', 'b', 'c', 'd']);
+    expect(at('a', 22)).toBeNull();
+    expect(at('b', 7)).toBeNull();
+    expect(at('g', 7)).toBeNull();
+    const idle = { order: ['g', 'a', 'b', 'c', 'd'], round: 0, currentId: null };
+    expect(moveLair(idle, lairAt(7), mapOf(...people, lairAt(7)))).toEqual(['a', 'b', 'c', 'g', 'd']);
+  });
+
+  it.each(slots)('quitarla estando a %i, sea de quien sea el turno: siguen los que faltaban, en su orden', (at) => {
+    const all = mapOf(...people, lairAt(at));
+    const order = autoOrder([...all.values()]);
+    for (const currentId of order) {
+      const state: TurnState = { order, round: 2, currentId };
+      const expected = restOfRound(state, all).filter((x) => x !== 'g');
+      const after = removeFromTurns(state, 'g', all);
+      if (currentId !== 'g') {
+        expect(after.currentId).toBe(currentId);
+        expect([after.round, ...restOfRound(after, mapOf(...people))]).toEqual([2, ...expected]);
+      } else if (expected.length) {
+        expect([after.round, after.currentId, ...restOfRound(after, mapOf(...people))]).toEqual([2, ...expected]);
+      } else {
+        expect([after.round, after.currentId]).toEqual([3, 'a']);
+      }
+    }
+  });
+
+  it('quien no ha tirado no marca sitio, aunque lo hayan arrastrado al medio', () => {
+    const waiting = e('p', null);
+    const place = (order: string[], at: number) => placeInOrder(order, lairAt(at), mapOf(...people, waiting, lairAt(at)));
+    expect(place(['a', 'p', 'b', 'c', 'd'], 7)).toEqual(['a', 'p', 'b', 'c', 'g', 'd']);
+    expect(place(['a', 'p', 'b', 'c', 'd'], 2)).toEqual(['a', 'p', 'b', 'c', 'd', 'g']);
+    expect(place(['a', 'b', 'c', 'd', 'p'], 2)).toEqual(['a', 'b', 'c', 'd', 'g', 'p']);
+    expect(placeInOrder(['p'], lairAt(2), mapOf(waiting, lairAt(2)))).toEqual(['g', 'p']);
+  });
+});
+
+describe('bajar en el orden a quien está jugando', () => {
+  const xs = [e('a', 20), e('b', 15), e('c', 10), e('d', 5)];
+  const turn = (currentId: string | null, order: string[], down: string[] = [], round = 2) =>
+    turnAfterReorder({ order: ['a', 'b', 'c', 'd'], round, currentId }, order, mapOf(...xs.map((x) => ({ ...x, down: down.includes(x.id) }))));
+
+  it('el turno pasa al que iba detrás; los que suben no lo pierden', () => {
+    expect(turn('a', ['b', 'c', 'd', 'a'])).toBe('b');
+    expect(turn('b', ['a', 'c', 'b', 'd'])).toBe('c');
+    expect(turn('a', ['b', 'c', 'a', 'd'], ['b'])).toBe('c');
+    expect(turn('a', ['b', 'a', 'c', 'd'], ['b'])).toBe('a');
+  });
+
+  it('mover a otro, subir al que juega o reordenar antes de empezar no cambia el turno', () => {
+    expect(turn('b', ['a', 'd', 'b', 'c'])).toBe('b');
+    expect(turn('c', ['c', 'a', 'b', 'd'])).toBe('c');
+    expect(turn('b', ['a', 'b', 'c', 'd'])).toBe('b');
+    expect(turn(null, ['b', 'a', 'c', 'd'], [], 0)).toBeNull();
   });
 });

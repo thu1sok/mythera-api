@@ -307,12 +307,12 @@ describe('Salas: abrir un encuentro preparado, tesoros y desvincular (Mongo loca
       expect((await sheet(vini)).state.hpCurrent).toBe(5);
     });
 
-    it('la guarida no tiene vida ni estados, y su iniciativa a mano vale para lo que queda', async () => {
+    it('la guarida no tiene vida ni estados, y su iniciativa a mano, dada en su turno, espera a la ronda siguiente', async () => {
       const g = (await person('Cueva viva')).id;
       expect((await post(`participants/${g}/hp`, { delta: -5 })).status).toBe(400);
       expect((await post(`participants/${g}/conditions`, { add: 'cegado' })).status).toBe(400);
       await setIni('Cueva viva', 11);
-      expect((await person('Cueva viva')).initiative).toBe(11);
+      expect(await person('Cueva viva')).toEqual(expect.objectContaining({ initiative: 20, lair: expect.objectContaining({ initiative: 11 }) }));
     });
 
     it('reiniciar vuelve a tirar iniciativas, con la guarida en la suya, sin curar a nadie', async () => {
@@ -391,6 +391,132 @@ describe('Salas: abrir un encuentro preparado, tesoros y desvincular (Mongo loca
       expect((await person('Tarde')).initiative).toBe(-5);
       await put(original);
       expect((await master()).lair.blocks[0].title).toBe('Temblor de raíces');
+    });
+  });
+
+  describe('la guarida con la partida en marcha: a quién le toca después', () => {
+    const post = (path: string, body?: unknown) => call('dm', 'POST', `/encounters/${enc}/${path}`, body);
+    const put = async (lair: unknown) => {
+      expect((await call('dm', 'PUT', `/encounters/${enc}/lair`, { lair })).status).toBe(200);
+      return (await state()).encounter;
+    };
+    type E = { round: number; currentId: string; order: string[]; participants: P[] };
+    const nameOf = (e: E, x: string) => e.participants.find((p) => p.id === x)?.name;
+    const names = (e: E) => e.order.map((x) => nameOf(e, x));
+    /** «2 Papaya», y así hasta haber pasado `n` turnos. */
+    const pass = async (n: number) => {
+      const out: string[] = [];
+      for (let i = 0; i < n; i++) {
+        const e = (await post('next')).body;
+        out.push(`${e.round} ${nameOf(e, e.currentId)}`);
+      }
+      return out;
+    };
+    const now = async () => {
+      const e = (await state()).encounter;
+      return `${e.round} ${nameOf(e, e.currentId)}`;
+    };
+    let before: unknown;
+
+    beforeAll(async () => {
+      before = (await master()).lair;
+    });
+    afterAll(() => put(before));
+    /** Vinicius 18, Papaya 15, Lobo 1 12, Lobo 2 10, todos en pie y sin guarida; juega el primero. */
+    beforeEach(async () => {
+      await put(null);
+      await post('restart');
+      await live.db.collection('charactersheets').updateMany({}, { $set: { 'state.hpCurrent': 10 } });
+      for (const [name, value] of [['Vinicius', 18], ['Papaya', 15], ['Lobo 1', 12], ['Lobo 2', 10]] as const) await post('initiative', { participantId: (await person(name)).id, value, method: 'typed' });
+      await post('combat');
+      for (const name of ['Lobo 1', 'Lobo 2']) await post(`participants/${(await person(name)).id}/hp`, { delta: 99 });
+      expect(await now()).toBe('1 Vinicius');
+    });
+
+    it('añadida a media ronda: por debajo del turno juega en esta; por encima, en la siguiente', async () => {
+      await pass(1);
+      const e = await put({ title: 'Cueva', initiative: 11 });
+      expect(names(e)).toEqual(['Vinicius', 'Papaya', 'Lobo 1', 'Cueva', 'Lobo 2']);
+      expect(await now()).toBe('1 Papaya');
+      expect(await pass(4)).toEqual(['1 Lobo 1', '1 Cueva', '1 Lobo 2', '2 Vinicius']);
+      await put(null);
+      await pass(2);
+      expect(names(await put({ title: 'Cueva', initiative: 20 }))[0]).toBe('Cueva');
+      expect(await now()).toBe('2 Lobo 1');
+      expect(await pass(3)).toEqual(['2 Lobo 2', '3 Cueva', '3 Vinicius']);
+    });
+
+    it('con un «sin tirar» arrastrado al medio, entra en su sitio y no pegada a él', async () => {
+      const added = (await post('manual', { name: 'Tarde' })).body;
+      const late = added.participants.find((p: P) => p.name === 'Tarde').id;
+      const rest = added.order.filter((x: string) => x !== late);
+      await call('dm', 'PUT', `/encounters/${enc}/order`, { order: [rest[0], late, ...rest.slice(1)] });
+      expect(names(await put({ title: 'Cueva', initiative: 11 }))).toEqual(['Vinicius', 'Tarde', 'Papaya', 'Lobo 1', 'Cueva', 'Lobo 2']);
+      await call('dm', 'DELETE', `/encounters/${enc}/participants/${late}`);
+    });
+
+    it('editarle los bloques no mueve nada, ni siquiera en su turno', async () => {
+      await put({ title: 'Cueva', initiative: 16 });
+      await pass(1);
+      const old = (await state()).encounter;
+      expect(await now()).toBe('1 Cueva');
+      const e = await put({ title: 'Cueva helada', initiative: 16, blocks: [{ title: 'Hielo', checkKind: 'save', checkTarget: 'Destreza', dc: 15 }] });
+      expect([e.round, e.currentId, e.order]).toEqual([old.round, old.currentId, old.order]);
+      expect((await master()).lair.blocks[0].title).toBe('Hielo');
+      expect(await pass(1)).toEqual(['1 Papaya']);
+    });
+
+    it('cambiarle la iniciativa en su turno: los demás juegan, y ella se mueve en la ronda siguiente', async () => {
+      await put({ title: 'Cueva', initiative: 16 });
+      await pass(1);
+      const e = await put({ title: 'Cueva', initiative: 5 });
+      expect([await now(), names(e)]).toEqual(['1 Cueva', ['Vinicius', 'Cueva', 'Papaya', 'Lobo 1', 'Lobo 2']]);
+      expect(await person('Cueva')).toEqual(expect.objectContaining({ initiative: 16, lair: expect.objectContaining({ initiative: 5 }) }));
+      expect(await pass(4)).toEqual(['1 Papaya', '1 Lobo 1', '1 Lobo 2', '2 Vinicius']);
+      expect((await person('Cueva')).initiative).toBe(5);
+      expect(await pass(5)).toEqual(['2 Papaya', '2 Lobo 1', '2 Lobo 2', '2 Cueva', '3 Vinicius']);
+      // De la última a la primera, también en su turno: nadie repite.
+      await pass(4);
+      await put({ title: 'Cueva', initiative: 20 });
+      expect(await pass(2)).toEqual(['4 Cueva', '4 Vinicius']);
+    });
+
+    it('si ya ha jugado no repite; si aún no, no se queda sin turno; y si no cruza el turno, se mueve ya', async () => {
+      await put({ title: 'Cueva', initiative: 16 });
+      await pass(2);
+      await post('initiative', { participantId: (await person('Cueva')).id, value: 11, method: 'typed' });
+      expect(await pass(3)).toEqual(['1 Lobo 1', '1 Lobo 2', '2 Vinicius']);
+      await pass(1);
+      await put({ title: 'Cueva', initiative: 20 });
+      expect(await pass(4)).toEqual(['2 Lobo 1', '2 Cueva', '2 Lobo 2', '3 Cueva']);
+      expect(names(await put({ title: 'Cueva', initiative: 20 }))[0]).toBe('Cueva');
+      await pass(1);
+      await put(null);
+      await put({ title: 'Cueva', initiative: 13 });
+      expect(names(await put({ title: 'Cueva', initiative: 5 }))).toEqual(['Vinicius', 'Papaya', 'Lobo 1', 'Lobo 2', 'Cueva']);
+    });
+
+    it('quitada en su turno pasa al siguiente, que no se salta; quitada fuera de él, nadie se mueve', async () => {
+      await put({ title: 'Cueva', initiative: 16 });
+      await pass(1);
+      await put(null);
+      expect(await now()).toBe('1 Papaya');
+      await put({ title: 'Cueva', initiative: 16 });
+      await put(null);
+      expect([await now(), ...(await pass(2))]).toEqual(['1 Papaya', '1 Lobo 1', '1 Lobo 2']);
+      // La última de la ronda, en su turno: ya han jugado todos, empieza la siguiente.
+      await put({ title: 'Cueva', initiative: 5 });
+      expect(await pass(1)).toEqual(['1 Cueva']);
+      await put(null);
+      expect(await now()).toBe('2 Vinicius');
+    });
+
+    it('bajar en el orden a quien está jugando pasa el turno al siguiente, arrastrando o cambiando su iniciativa', async () => {
+      const o = (await state()).encounter.order;
+      await call('dm', 'PUT', `/encounters/${enc}/order`, { order: [...o.slice(1), o[0]] });
+      expect([await now(), ...(await pass(4))]).toEqual(['1 Papaya', '1 Lobo 1', '1 Lobo 2', '1 Vinicius', '2 Papaya']);
+      await post('initiative', { participantId: (await person('Papaya')).id, value: 11, method: 'typed' });
+      expect([await now(), ...(await pass(2))]).toEqual(['2 Lobo 1', '2 Papaya', '2 Lobo 2']);
     });
   });
 

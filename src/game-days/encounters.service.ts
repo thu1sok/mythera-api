@@ -16,7 +16,7 @@ import { hasChallenge } from '../compendium-creatures/challenge-rating';
 import { creatureDexMod, creatureInitiativeBonus, rollD20 } from './creature-initiative';
 import { carryOver, givenSummary } from './closing';
 import { encounterForMaster, encounterForTable } from './table-view';
-import { autoOrder, LAIR_DEX_MOD, lairInitiativeAt, nextTurn, OrderEntry, phaseOf, placeInOrder, previousTurn, removeFromTurns, startCombat, TurnState, validateManualOrder } from './encounter-rules';
+import { autoOrder, LAIR_DEX_MOD, lairInitiativeAt, moveLair, nextTurn, OrderEntry, phaseOf, placeInOrder, previousTurn, removeFromTurns, startCombat, turnAfterReorder, TurnState, validateManualOrder } from './encounter-rules';
 
 type Mutation = (enc: EncounterDocument, gd: GameDayDocument) => LogDraft[] | Promise<LogDraft[]>;
 
@@ -24,12 +24,22 @@ const entryOf = (p: Participant): OrderEntry => ({ id: p.id, initiative: p.initi
 const byIdOf = (enc: EncounterDocument) => new Map(enc.participants.map((p) => [p.id, entryOf(p)]));
 const turnOf = (enc: EncounterDocument): TurnState => ({ order: [...enc.order], round: enc.round, currentId: enc.currentId });
 const applyTurn = (enc: EncounterDocument, t: TurnState) => {
+  // La guarida que cambia de iniciativa en la ronda nueva ya está recolocada en el orden; falta su
+  // número. Sin cambiar de ronda no: puede tener un cambio esperando a la siguiente (moveLair).
+  if (t.round !== enc.round) for (const p of enc.participants) if (p.lair) p.initiative = lairInitiativeAt(p.lair, t.round);
   enc.order = t.order;
   enc.round = t.round;
   enc.currentId = t.currentId;
-  // La guarida que cambia de iniciativa en esta ronda ya está recolocada en el orden; falta su número.
-  for (const p of enc.participants) if (p.lair) p.initiative = lairInitiativeAt(p.lair, t.round);
   enc.markModified('participants');
+};
+/** Pone la iniciativa que le toca a la guarida según su regla: ya, o al empezar la ronda siguiente. */
+const settleLair = (enc: EncounterDocument, p: Participant) => {
+  const initiative = lairInitiativeAt(p.lair!, enc.round);
+  if (p.initiative === initiative) return;
+  const order = moveLair(turnOf(enc), { ...entryOf(p), initiative }, byIdOf(enc));
+  if (!order) return;
+  p.initiative = initiative;
+  enc.order = order;
 };
 
 /** El siguiente número libre para otra criatura igual: con «Lobo 2» en la mesa, el que entra es «Lobo 3». */
@@ -262,7 +272,7 @@ export class EncountersService implements OnModuleInit {
    * Se guarda el número y si se tiró en la app o se escribió; los dados no.
    */
   async setInitiative(encounterId: string, user: AuthenticatedUser, participantId: string, value: number, method: 'rolled' | 'typed', dexMod?: number) {
-    return this.mutate(encounterId, user, { masterOnly: false }, (enc, gd) => {
+    return this.mutate(encounterId, user, { masterOnly: false }, async (enc, gd) => {
       const p = this.participant(enc, participantId);
       const master = this.gameDays.isMaster(gd, user);
       if (!master && !(p.kind === 'character' && p.userId === user.userId)) {
@@ -272,11 +282,13 @@ export class EncountersService implements OnModuleInit {
         // La guarida tiene iniciativa fija: se cambia la de la ronda en la que se está.
         const later = p.lair.fromRound != null && p.lair.laterInitiative != null && enc.round >= p.lair.fromRound;
         p.lair = { ...p.lair, ...(later ? { laterInitiative: value } : { initiative: value }) };
+        settleLair(enc, p);
+      } else {
+        p.initiative = value;
+        if (dexMod !== undefined) p.dexMod = dexMod;
+        await this.reorder(enc, placeInOrder(enc.order, entryOf(p), byIdOf(enc)));
       }
-      p.initiative = value;
       p.initiativeMethod = method;
-      if (dexMod !== undefined && !p.lair) p.dexMod = dexMod;
-      enc.order = placeInOrder(enc.order, entryOf(p), byIdOf(enc));
       if (enc.round >= 1 && !enc.currentId) enc.currentId = p.id;
       enc.markModified('participants');
       return [{ type: 'initiative-set', participantId: p.id, participantName: p.name, data: { value, method, midCombat: enc.round >= 1 } }];
@@ -350,21 +362,26 @@ export class EncountersService implements OnModuleInit {
 
   /** El máster reordena a mano (arrastrando). Ese orden manda sobre el automático. */
   async setOrder(encounterId: string, user: AuthenticatedUser, order: string[]) {
-    return this.mutate(encounterId, user, { masterOnly: true }, (enc) => {
+    return this.mutate(encounterId, user, { masterOnly: true }, async (enc) => {
       const err = validateManualOrder(enc.order, order);
       if (err) throw new BadRequestException(err);
-      enc.order = [...order];
+      await this.reorder(enc, [...order]);
       return [{ type: 'order-changed', data: { order: order.map((id) => enc.participants.find((p) => p.id === id)?.name ?? id) } }];
     });
   }
 
   /** Volver al orden de la regla (iniciativa y Destreza), deshaciendo lo arrastrado. */
   async autoSort(encounterId: string, user: AuthenticatedUser) {
-    return this.mutate(encounterId, user, { masterOnly: true }, (enc) => {
+    return this.mutate(encounterId, user, { masterOnly: true }, async (enc) => {
       const byId = byIdOf(enc);
-      enc.order = autoOrder(enc.order.map((id) => byId.get(id)!).filter(Boolean));
+      await this.reorder(enc, autoOrder(enc.order.map((id) => byId.get(id)!).filter(Boolean)));
       return [];
     });
+  }
+
+  private async reorder(enc: EncounterDocument, order: string[]): Promise<void> {
+    enc.currentId = turnAfterReorder(turnOf(enc), order, await this.standing(enc));
+    enc.order = order;
   }
 
   // --- turnero ---------------------------------------------------------------------
@@ -572,11 +589,9 @@ export class EncountersService implements OnModuleInit {
         return [{ type: 'participant-added', participantId: fresh.id, participantName: fresh.name, data: { kind: 'lair', midCombat: phaseOf(e) === 'combat' } }];
       }
       // Cambiar el texto no la mueve de donde el máster la haya arrastrado; cambiar cuándo actúa, sí.
-      const moved = p.initiative !== fresh.initiative;
       p.name = fresh.name;
       p.lair = fresh.lair;
-      p.initiative = fresh.initiative;
-      if (moved) e.order = placeInOrder(e.order, entryOf(p), byIdOf(e));
+      settleLair(e, p);
       e.markModified('participants');
       return [];
     });

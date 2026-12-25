@@ -53,12 +53,37 @@ export function compareForOrder(a: OrderEntry, b: OrderEntry): number {
 export function placeInOrder(order: string[], entry: OrderEntry, byId: Map<string, OrderEntry>): string[] {
   const rest = order.filter((id) => id !== entry.id);
   if (entry.initiative === null) return [...rest, entry.id];
-  const at = rest.findIndex((id) => {
-    const other = byId.get(id);
-    return !other || compareForOrder(entry, other) < 0;
-  });
-  if (at === -1) return [...rest, entry.id];
+  // Quien no ha tirado no marca sitio, aunque el máster lo haya arrastrado al medio.
+  const waiting = (id: string) => (byId.get(id)?.initiative ?? null) === null;
+  const below = rest.findIndex((id) => !waiting(id) && compareForOrder(entry, byId.get(id)!) < 0);
+  const at = below !== -1 ? below : rest.reduce((end, id, i) => (waiting(id) ? end : i + 1), 0);
   return [...rest.slice(0, at), entry.id, ...rest.slice(at)];
+}
+
+/**
+ * Cambiar la iniciativa de la guarida. En combate, si al moverla cruzaría el turno de ahora (o
+ * es ella quien juega), devuelve null: acaba la ronda donde está y `orderForRound` la mueve al
+ * empezar la siguiente. Si no, actuaría dos veces, o ninguna, o dejaría a otros sin su turno.
+ */
+export function moveLair(state: TurnState, entry: OrderEntry, byId: Map<string, OrderEntry>): string[] | null {
+  const order = placeInOrder(state.order, entry, byId);
+  if (state.round < 1 || !state.currentId) return order;
+  if (state.currentId === entry.id) return null;
+  const played = (o: string[]) => o.indexOf(entry.id) < o.indexOf(state.currentId!);
+  return played(state.order) === played(order) ? order : null;
+}
+
+/**
+ * A quién le toca después de recolocar a gente. Solo cambia si se ha bajado a quien está
+ * jugando: el turno pasa al siguiente que iba detrás de él, y él jugará en su sitio nuevo. Si
+ * se quedara con el turno, los que han subido por delante perderían el suyo.
+ */
+export function turnAfterReorder(state: TurnState, order: string[], byId: Map<string, OrderEntry>): string | null {
+  const { currentId } = state;
+  if (state.round < 1 || !currentId) return currentId;
+  const others = (o: string[]) => o.filter((id) => id !== currentId).join();
+  if (others(state.order) !== others(order)) return currentId;
+  return order.slice(state.order.indexOf(currentId), order.indexOf(currentId)).find((id) => playsTurn(id, byId)) ?? currentId;
 }
 
 /** El orden que mandaría la regla, para todos a la vez (lo usa el «reordenar automático»). */
