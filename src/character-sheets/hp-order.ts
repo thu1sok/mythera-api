@@ -7,7 +7,7 @@
  * Los PG máximos y los rasgos se calculan en el front (la ficha no guarda derivados), así que
  * llegan con la orden.
  */
-export interface EstadoVida {
+export interface HpState {
   hpCurrent: number;
   hpTemp: number;
   stable: boolean;
@@ -17,7 +17,7 @@ export interface EstadoVida {
   resources: { slug: string; used: number }[];
 }
 
-export interface ReglasVida {
+export interface HpRules {
   hpMax: number;
   /** Desafía a la muerte: el daño a 0 PG suma un fallo en vez de matar. */
   damageAtZeroIsFailure?: boolean;
@@ -26,12 +26,12 @@ export interface ReglasVida {
 }
 
 const RUDO = 'rudo/rudo';
-const FALLOS_PARA_MORIR = 3;
-const MAX_AGOTAMIENTO = 6;
-const muerto = (s: EstadoVida) => s.deathSaves.failures >= FALLOS_PARA_MORIR;
+const FAILURES_TO_DIE = 3;
+const MAX_EXHAUSTION = 6;
+const isDead = (s: HpState) => s.deathSaves.failures >= FAILURES_TO_DIE;
 
 /** `state` puede faltar entero o a medias (fichas recién creadas): sin PG guardados, vida completa. */
-export function leerVida(state: Partial<EstadoVida> | null | undefined, hpMax: number): EstadoVida {
+export function readHpState(state: Partial<HpState> | null | undefined, hpMax: number): HpState {
   const s = state ?? {};
   return {
     hpCurrent: typeof s.hpCurrent === 'number' ? s.hpCurrent : hpMax,
@@ -44,29 +44,29 @@ export function leerVida(state: Partial<EstadoVida> | null | undefined, hpMax: n
   };
 }
 
-export function aplicarDano(s: EstadoVida, cantidad: number, reglas: ReglasVida): EstadoVida {
-  const deTemporales = Math.min(s.hpTemp, cantidad);
-  const aVida = cantidad - deTemporales;
-  const hpTemp = s.hpTemp - deTemporales;
-  if (aVida === 0) return { ...s, hpTemp };
+export function applyDamage(s: HpState, amount: number, rules: HpRules): HpState {
+  const fromTemp = Math.min(s.hpTemp, amount);
+  const toHp = amount - fromTemp;
+  const hpTemp = s.hpTemp - fromTemp;
+  if (toHp === 0) return { ...s, hpTemp };
   if (s.hpCurrent === 0) {
-    if (muerto(s)) return { ...s, hpTemp };
-    const failures = reglas.damageAtZeroIsFailure ? Math.min(FALLOS_PARA_MORIR, s.deathSaves.failures + 1) : FALLOS_PARA_MORIR;
+    if (isDead(s)) return { ...s, hpTemp };
+    const failures = rules.damageAtZeroIsFailure ? Math.min(FAILURES_TO_DIE, s.deathSaves.failures + 1) : FAILURES_TO_DIE;
     return { ...s, hpTemp, stable: false, deathSaves: { ...s.deathSaves, failures } };
   }
-  const hpCurrent = Math.max(0, s.hpCurrent - aVida);
+  const hpCurrent = Math.max(0, s.hpCurrent - toHp);
   if (hpCurrent > 0) return { ...s, hpTemp, hpCurrent };
-  const usados = s.resources.find((r) => r.slug === RUDO)?.used ?? 0;
-  if (usados < (reglas.rudoMax ?? 0)) {
-    return { ...s, hpTemp, hpCurrent: 1, resources: [...s.resources.filter((r) => r.slug !== RUDO), { slug: RUDO, used: usados + 1 }] };
+  const used = s.resources.find((r) => r.slug === RUDO)?.used ?? 0;
+  if (used < (rules.rudoMax ?? 0)) {
+    return { ...s, hpTemp, hpCurrent: 1, resources: [...s.resources.filter((r) => r.slug !== RUDO), { slug: RUDO, used: used + 1 }] };
   }
   return { ...s, hpTemp, hpCurrent: 0, stable: false, deathSaves: { successes: 0, failures: 0 } };
 }
 
 /** No pasa del máximo, no resucita, y salir de 0 PG suma una caída (y Agotamiento si no estaba estable). */
-export function aplicarCuracion(s: EstadoVida, cantidad: number, reglas: ReglasVida): EstadoVida {
-  if (muerto(s)) return s;
-  const hpCurrent = Math.min(Math.max(reglas.hpMax, s.hpCurrent), s.hpCurrent + cantidad);
+export function applyHealing(s: HpState, amount: number, rules: HpRules): HpState {
+  if (isDead(s)) return s;
+  const hpCurrent = Math.min(Math.max(rules.hpMax, s.hpCurrent), s.hpCurrent + amount);
   if (s.hpCurrent > 0 || hpCurrent === 0) return { ...s, hpCurrent };
   return {
     ...s,
@@ -74,11 +74,11 @@ export function aplicarCuracion(s: EstadoVida, cantidad: number, reglas: ReglasV
     stable: false,
     deathSaves: { successes: 0, failures: 0 },
     falls: s.falls + 1,
-    exhaustion: s.stable ? s.exhaustion : Math.min(MAX_AGOTAMIENTO, s.exhaustion + 1),
+    exhaustion: s.stable ? s.exhaustion : Math.min(MAX_EXHAUSTION, s.exhaustion + 1),
   };
 }
 
-export function aplicarVida(s: EstadoVida, delta: number, reglas: ReglasVida): EstadoVida {
+export function applyHpChange(s: HpState, delta: number, rules: HpRules): HpState {
   if (delta === 0) return s;
-  return delta < 0 ? aplicarDano(s, -delta, reglas) : aplicarCuracion(s, delta, reglas);
+  return delta < 0 ? applyDamage(s, -delta, rules) : applyHealing(s, delta, rules);
 }

@@ -13,8 +13,8 @@ describe('Quién puede escribir en una ficha (API contra Mongo local mythera_e2e
   let campaignId: string;
   let deAna: Pj;
   let deBea: Pj;
-  let libre: Pj;
-  let forastero: Pj;
+  let free: Pj;
+  let outsider: Pj;
   const sockets: Socket[] = [];
 
   const call = (who: string, method: string, path: string, body?: unknown) => api(live.base, token[who], method, path, body);
@@ -30,11 +30,11 @@ describe('Quién puede escribir en una ficha (API contra Mongo local mythera_e2e
       token[u] = await login(live.base, u);
     }
     campaignId = await seedCampaign(live.db, id.dm);
-    const otra = await seedCampaign(live.db, id.otrodm, { title: 'La de otro máster' });
+    const other = await seedCampaign(live.db, id.otrodm, { title: 'La de otro máster' });
     deAna = await seedCharacter(live.db, 'Vinicius', { campaignId, userId: id.ana, state: { hpCurrent: 20, conditions: [] } });
     deBea = await seedCharacter(live.db, 'Papaya', { campaignId, userId: id.bea });
-    libre = await seedCharacter(live.db, 'La Ágil', { campaignId });
-    forastero = await seedCharacter(live.db, 'Forastero', { campaignId: otra });
+    free = await seedCharacter(live.db, 'La Ágil', { campaignId });
+    outsider = await seedCharacter(live.db, 'Forastero', { campaignId: other });
   });
 
   afterAll(async () => {
@@ -44,7 +44,7 @@ describe('Quién puede escribir en una ficha (API contra Mongo local mythera_e2e
   });
 
   describe('todas las rutas de escritura', () => {
-    const rutas: [string, (pj: Pj) => [string, string, unknown?]][] = [
+    const routes: [string, (pj: Pj) => [string, string, unknown?]][] = [
       ['el estado', (p) => ['PATCH', `/character-sheets/${p.sheetId}`, { state: { hpCurrent: 1 } }]],
       ['el equipo', (p) => ['PATCH', `/character-sheets/${p.sheetId}`, { equipment: [] }]],
       ['la construcción', (p) => ['PATCH', `/character-sheets/${p.sheetId}/build`, { build: { level: 9 } }]],
@@ -56,16 +56,16 @@ describe('Quién puede escribir en una ficha (API contra Mongo local mythera_e2e
       ['cambiarlo de jugador', (p) => ['PATCH', `/characters/${p.characterId}`, { playerId: deBea.playerId }]],
       ['cambiarlo de jugador con un $set', (p) => ['PATCH', `/characters/${p.characterId}`, { $set: { playerId: deBea.playerId } }]],
     ];
-    it.each(rutas)('otro jugador no puede tocar %s', async (_n, r) => {
-      const antes = await sheet(deAna);
+    it.each(routes)('otro jugador no puede tocar %s', async (_n, r) => {
+      const before = await sheet(deAna);
       const [m, path, body] = r(deAna);
       const res = await call('bea', m, path, body);
       if (!path.startsWith('/characters/') || !JSON.stringify(body ?? '').includes('$set')) expect(res.status).toBe(403);
-      expect(await sheet(deAna)).toEqual(antes);
+      expect(await sheet(deAna)).toEqual(before);
       const pj = await live.db.collection('characters').findOne({ _id: new Types.ObjectId(deAna.characterId) });
       expect(String(pj!.playerId)).toBe(deAna.playerId);
     });
-    it.each(rutas.slice(0, 3).concat(rutas.slice(6, 9)))('el máster tampoco puede tocar %s: no es ni vida, ni estados ni experiencia', async (_n, r) => {
+    it.each(routes.slice(0, 3).concat(routes.slice(6, 9)))('el máster tampoco puede tocar %s: no es ni vida, ni estados ni experiencia', async (_n, r) => {
       const [m, path, body] = r(deAna);
       expect((await call('dm', m, path, body)).status).toBe(403);
     });
@@ -126,52 +126,52 @@ describe('Quién puede escribir en una ficha (API contra Mongo local mythera_e2e
   });
 
   it('una ficha cuyo jugador no ha entrado nunca se sigue escribiendo como siempre', async () => {
-    expect((await call('bea', 'PATCH', `/character-sheets/${libre.sheetId}`, { state: { hpCurrent: 9 } })).status).toBe(200);
+    expect((await call('bea', 'PATCH', `/character-sheets/${free.sheetId}`, { state: { hpCurrent: 9 } })).status).toBe(200);
   });
 
   it('el usuario de un jugador no se puede cambiar por la ruta de jugadores, ni con operadores', async () => {
     for (const body of [{ userId: id.bea }, { $set: { userId: id.bea } }]) await call('bea', 'PATCH', `/players/${deAna.playerId}`, body);
     const p = await live.db.collection('players').findOne({ _id: new Types.ObjectId(deAna.playerId!) });
     expect(p!.userId).toBe(id.ana);
-    const nuevo = await call('cris', 'POST', '/players', { name: 'Colado', userId: id.cris });
-    expect(nuevo.body.userId).toBeUndefined();
+    const fresh = await call('cris', 'POST', '/players', { name: 'Colado', userId: id.cris });
+    expect(fresh.body.userId).toBeUndefined();
     expect((await call('bea', 'DELETE', `/players/${deAna.playerId}`)).status).toBe(403);
   });
 
   describe('sentarse: «este soy yo»', () => {
     let gameDayId: string;
-    const opciones = async (who: string) => (await call(who, 'GET', `/game-days/${gameDayId}/join-options`)).body;
+    const optionsFor = async (who: string) => (await call(who, 'GET', `/game-days/${gameDayId}/join-options`)).body;
     const join = (who: string, pj: Pj) => call(who, 'POST', `/game-days/${gameDayId}/join`, { characterId: pj.characterId });
     beforeAll(async () => {
       gameDayId = (await call('dm', 'POST', `/campaigns/${campaignId}/game-days`, {})).body._id;
     });
 
     it('a quien ya es un jugador se le ofrecen los suyos; a quien no, los que no tienen dueño', async () => {
-      expect(await opciones('ana')).toEqual({ linked: true, options: [expect.objectContaining({ characterId: deAna.characterId })] });
-      expect(await opciones('cris')).toEqual({ linked: false, options: [expect.objectContaining({ characterId: libre.characterId })] });
+      expect(await optionsFor('ana')).toEqual({ linked: true, options: [expect.objectContaining({ characterId: deAna.characterId })] });
+      expect(await optionsFor('cris')).toEqual({ linked: false, options: [expect.objectContaining({ characterId: free.characterId })] });
     });
 
     it('no se puede entrar con el de otro ni con uno que no está en la campaña', async () => {
       expect((await join('cris', deAna)).status).toBe(403);
-      expect((await join('ana', libre)).status).toBe(403);
-      expect((await join('cris', forastero)).status).toBe(403);
-      expect((await opciones('cris')).linked).toBe(false);
+      expect((await join('ana', free)).status).toBe(403);
+      expect((await join('cris', outsider)).status).toBe(403);
+      expect((await optionsFor('cris')).linked).toBe(false);
     });
 
     it('elegir une la cuenta una vez; si dos eligen a la vez, gana uno; después la ficha ya es suya', async () => {
-      const rs = await Promise.all([join('cris', libre), join('dani', libre)]);
+      const rs = await Promise.all([join('cris', free), join('dani', free)]);
       expect(rs.filter((r) => r.status === 201)).toHaveLength(1);
-      const [gana, pierde] = rs[0].status === 201 ? ['cris', 'dani'] : ['dani', 'cris'];
-      expect(await opciones(gana)).toEqual({ linked: true, options: [expect.objectContaining({ characterId: libre.characterId })] });
-      expect(await opciones(pierde)).toEqual({ linked: false, options: [] });
-      expect((await call(pierde, 'PATCH', `/character-sheets/${libre.sheetId}`, { state: { hpCurrent: 1 } })).status).toBe(403);
-      expect((await call(gana, 'PATCH', `/character-sheets/${libre.sheetId}`, { state: { hpCurrent: 9 } })).status).toBe(200);
+      const [winner, loser] = rs[0].status === 201 ? ['cris', 'dani'] : ['dani', 'cris'];
+      expect(await optionsFor(winner)).toEqual({ linked: true, options: [expect.objectContaining({ characterId: free.characterId })] });
+      expect(await optionsFor(loser)).toEqual({ linked: false, options: [] });
+      expect((await call(loser, 'PATCH', `/character-sheets/${free.sheetId}`, { state: { hpCurrent: 1 } })).status).toBe(403);
+      expect((await call(winner, 'PATCH', `/character-sheets/${free.sheetId}`, { state: { hpCurrent: 9 } })).status).toBe(200);
 
       // Un personaje antiguo, sin jugador: se le crea uno.
-      const viejo = await seedCharacter(live.db, 'Milo', { campaignId, withoutPlayer: true });
-      expect((await join(pierde, viejo)).status).toBe(201);
-      expect((await opciones(pierde)).options.map((o: any) => o.name)).toEqual(['Milo']);
-      expect((await call(gana, 'POST', `/character-sheets/${viejo.sheetId}/experience`, { amount: 1 })).status).toBe(403);
+      const old = await seedCharacter(live.db, 'Milo', { campaignId, withoutPlayer: true });
+      expect((await join(loser, old)).status).toBe(201);
+      expect((await optionsFor(loser)).options.map((o: any) => o.name)).toEqual(['Milo']);
+      expect((await call(winner, 'POST', `/character-sheets/${old.sheetId}/experience`, { amount: 1 })).status).toBe(403);
     });
 
     it('en el encuentro: el máster hiere a un personaje, sale en el registro y a su jugador le llega el cambio', async () => {
@@ -182,12 +182,13 @@ describe('Quién puede escribir en una ficha (API contra Mongo local mythera_e2e
       sockets.push(ana);
       await next(ana, 'connect');
       await ana.emitWithAck('game-day:enter', { gameDayId });
-      const aviso = next<any>(ana, 'sheet:changed');
+      const notice = next<any>(ana, 'sheet:changed');
       const path = `/encounters/${enc._id}/participants/${p.id}`;
+      await call('dm', 'POST', `/encounters/${enc._id}/combat`);
       expect((await call('bea', 'POST', `${path}/hp`, { delta: -3, sheet: { hpMax: 20 } })).status).toBe(403);
       expect((await call('dm', 'POST', `${path}/hp`, { delta: -3 })).status).toBe(400);
       expect((await call('dm', 'POST', `${path}/hp`, { delta: -3, sheet: { hpMax: 20 } })).status).toBe(201);
-      expect(await aviso).toEqual({ sheetId: deAna.sheetId, change: { by: id.dm, before: { hpCurrent: 8 }, after: { hpCurrent: 5 } } });
+      expect(await notice).toEqual({ sheetId: deAna.sheetId, change: { by: id.dm, before: { hpCurrent: 8 }, after: { hpCurrent: 5 } } });
       expect((await call('dm', 'POST', `${path}/conditions`, { add: 'cegado', label: 'Cegado' })).status).toBe(201);
       expect((await sheet(deAna)).state).toEqual(expect.objectContaining({ hpCurrent: 5, conditions: ['cegado'] }));
       const log = (await call('ana', 'GET', `/game-days/${gameDayId}/log?encounterId=${enc._id}`)).body;

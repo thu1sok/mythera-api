@@ -33,7 +33,7 @@ describe('Encuentro en vivo (API + socket, contra Mongo local mythera_e2e)', () 
     // Una criatura de prueba, solo en la base e2e: DES 15 (+2), competente en iniciativa con BC 2 → +4.
     const w = await live.db.collection('compendium_creatures').insertOne({
       name: 'Lobo', size: 'Medium', creatureType: 'beast', armorClass: 13, hitPoints: 11, challengeRating: '1/4', proficiencyBonus: 2,
-      initiativeProficiency: 'proficient', abilityScores: { str: 12, dex: 15, con: 12, int: 3, wis: 12, cha: 6 }, isPrivate: false,
+      initiativeProficiency: 'proficient', abilityScores: { str: 12, dex: 15, withFallen: 12, int: 3, wis: 12, cha: 6 }, isPrivate: false,
     });
     wolfId = String(w.insertedId);
   });
@@ -66,7 +66,7 @@ describe('Encuentro en vivo (API + socket, contra Mongo local mythera_e2e)', () 
     for (const w of wolves) {
       expect(w.initiative).toBeGreaterThanOrEqual(5);
       expect(w.initiative).toBeLessThanOrEqual(24);
-      expect([w.armorClass, w.hpCurrent, w.hpMax, w.dexMod, w.initiativeMethod]).toEqual([13, 11, 11, 2, 'auto']);
+      expect([w.armorClass, w.hpCurrent, w.hpMax, w.dexMod, w.initiativeMethod]).toEqual([null, null, null, 2, 'auto']);
     }
     // Empate a 15: Tuno (DES +3) va antes que Papaya (DES +1).
     const order = names(c.body);
@@ -92,6 +92,8 @@ describe('Encuentro en vivo (API + socket, contra Mongo local mythera_e2e)', () 
   it('turnero: empezar, siguiente, la vuelta sube la ronda, atrás deshace', async () => {
     let r = await api(live.base, dm, 'POST', `/encounters/${encId}/combat`);
     expect([r.body.round, current(r.body)]).toEqual([1, 'Papaya']);
+    const wolf = r.body.participants.find((p: any) => p.name === 'Lobo 1');
+    expect([wolf.armorClass, wolf.hpCurrent, wolf.hpMax]).toEqual([13, 11, 11]);
     for (let i = 0; i < 4; i++) r = await api(live.base, dm, 'POST', `/encounters/${encId}/next`);
     expect([r.body.round, current(r.body)]).toEqual([2, 'Papaya']);
     r = await api(live.base, dm, 'POST', `/encounters/${encId}/previous`);
@@ -111,18 +113,29 @@ describe('Encuentro en vivo (API + socket, contra Mongo local mythera_e2e)', () 
 
   it('daño y curación solo en criaturas y manuales con PG, sin pasar de 0 ni del máximo; estados', async () => {
     const enc = (await get()).encounter;
-    const lobo = pid(enc, 'Lobo 1');
-    await api(live.base, dm, 'POST', `/encounters/${encId}/participants/${lobo}/hp`, { delta: -4 });
-    let r = await api(live.base, dm, 'POST', `/encounters/${encId}/participants/${lobo}/hp`, { delta: -20 });
-    expect(r.body.participants.find((p: any) => p.id === lobo).hpCurrent).toBe(0);
-    r = await api(live.base, dm, 'POST', `/encounters/${encId}/participants/${lobo}/hp`, { delta: 50 });
-    expect(r.body.participants.find((p: any) => p.id === lobo).hpCurrent).toBe(11);
+    const wolf = pid(enc, 'Lobo 1');
+    await api(live.base, dm, 'POST', `/encounters/${encId}/participants/${wolf}/hp`, { delta: -4 });
+    let r = await api(live.base, dm, 'POST', `/encounters/${encId}/participants/${wolf}/hp`, { delta: -20 });
+    expect(r.body.participants.find((p: any) => p.id === wolf).hpCurrent).toBe(0);
+    r = await api(live.base, dm, 'POST', `/encounters/${encId}/participants/${wolf}/hp`, { delta: 50 });
+    expect(r.body.participants.find((p: any) => p.id === wolf).hpCurrent).toBe(11);
+    // La tirada queda en el registro, no solo la cifra; y lo que no es una tirada no entra.
+    const roll = { expression: '4d6+2', dice: [1, 1, 3, 2] };
+    await api(live.base, dm, 'POST', `/encounters/${encId}/participants/${wolf}/hp`, { delta: -9, roll });
+    await api(live.base, dm, 'POST', `/encounters/${encId}/participants/${wolf}/hp`, { delta: 9, roll });
+    for (const who of [dm, ana]) {
+      const log = (await api(live.base, who, 'GET', `/game-days/${gameDayId}/log`)).body;
+      expect(log.slice(-2).map((l: any) => [l.type, l.data.amount, l.data.roll])).toEqual([['damage', 9, roll], ['healing', 9, roll]]);
+    }
+    for (const bad of [{ expression: '<b>', dice: [1] }, { expression: '1d6', dice: ['x'] }, { expression: '1d6', dice: [] }]) {
+      expect((await api(live.base, dm, 'POST', `/encounters/${encId}/participants/${wolf}/hp`, { delta: -1, roll: bad })).status).toBe(400);
+    }
     expect((await api(live.base, dm, 'POST', `/encounters/${encId}/participants/${pid(enc, 'Tuno')}/hp`, { delta: -1 })).status).toBe(400);
-    expect((await api(live.base, ana, 'POST', `/encounters/${encId}/participants/${lobo}/hp`, { delta: -1 })).status).toBe(403);
-    r = await api(live.base, dm, 'POST', `/encounters/${encId}/participants/${lobo}/conditions`, { add: 'Derribado' });
-    expect(r.body.participants.find((p: any) => p.id === lobo).conditions).toEqual(['Derribado']);
-    r = await api(live.base, dm, 'POST', `/encounters/${encId}/participants/${lobo}/conditions`, { remove: 'Derribado' });
-    expect(r.body.participants.find((p: any) => p.id === lobo).conditions).toEqual([]);
+    expect((await api(live.base, ana, 'POST', `/encounters/${encId}/participants/${wolf}/hp`, { delta: -1 })).status).toBe(403);
+    r = await api(live.base, dm, 'POST', `/encounters/${encId}/participants/${wolf}/conditions`, { add: 'Derribado' });
+    expect(r.body.participants.find((p: any) => p.id === wolf).conditions).toEqual(['Derribado']);
+    r = await api(live.base, dm, 'POST', `/encounters/${encId}/participants/${wolf}/conditions`, { remove: 'Derribado' });
+    expect(r.body.participants.find((p: any) => p.id === wolf).conditions).toEqual([]);
   });
 
   it('unirse a medias: quien se sienta con el combate en marcha entra en el encuentro, sin iniciativa', async () => {

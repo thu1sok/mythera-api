@@ -28,7 +28,8 @@ export type GameLogType = (typeof GAME_LOG_TYPES)[number];
 
 /**
  * El registro de lo que pasa. Se guarda todo, a medida que pasa; la vista lo agrupa.
- * Nunca lleva tiradas de jugadores: de la iniciativa se guarda el número y cómo se dio.
+ * De la iniciativa se guarda el número y cómo se dio, no los dados. Del daño y la curación que
+ * salen de la calculadora de la sala, sí: qué se tiró y qué salió (`data.roll`).
  */
 @Schema({ collection: 'game_log', timestamps: false })
 export class GameLogEntry {

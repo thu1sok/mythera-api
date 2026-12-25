@@ -13,7 +13,7 @@ import { GameChatMessage, GameLogEntry, GameLogType } from '../schema/game-days/
 import { RealtimeService } from '../realtime/realtime.service';
 import { SheetChangesService } from '../realtime/sheet-changes.service';
 import { SheetPermissionsService } from '../sheet-permissions/sheet-permissions.service';
-import { encounterForTable, logEntryForTable } from './table-view';
+import { encounterForMaster, encounterForTable, logEntryForTable } from './table-view';
 import { PartyMovesService } from '../realtime/party-moves.service';
 
 export const displayName = (u: AuthenticatedUser) => u.displayName || u.username;
@@ -47,7 +47,7 @@ export class GameDaysService implements OnModuleInit {
     private readonly realtime: RealtimeService,
     private readonly sheetChanges: SheetChangesService,
     private readonly partyMoves: PartyMovesService,
-    private readonly permisos: SheetPermissionsService,
+    private readonly permissions: SheetPermissionsService,
   ) {}
 
   /**
@@ -87,7 +87,7 @@ export class GameDaysService implements OnModuleInit {
       this.chatPage(id),
       this.partyOf(gd),
     ]);
-    return { gameDay: gd.toObject(), encounter: encounter && (this.isMaster(gd, user) ? encounter : encounterForTable(encounter)), endedEncounters: encounters, chat, party };
+    return { gameDay: gd.toObject(), encounter: encounter && (this.isMaster(gd, user) ? encounterForMaster(encounter) : encounterForTable(encounter)), endedEncounters: encounters, chat, party };
   }
 
   /**
@@ -175,10 +175,10 @@ export class GameDaysService implements OnModuleInit {
   /** Con qué personajes puede sentarse quien pregunta (ver SheetPermissionsService.elegibles). */
   async joinOptions(id: string, user: AuthenticatedUser) {
     const gd = await this.get(id);
-    const { linked, options } = await this.permisos.elegibles(user, gd.campaignId);
-    const conFicha = await this.sheets.find({ completed: true, characterId: { $in: options.map((o) => new Types.ObjectId(o.characterId)) } }, { characterId: 1 }).lean().exec();
-    const listas = new Set(conFicha.map((s) => String(s.characterId)));
-    return { linked, options: options.filter((o) => listas.has(o.characterId)) };
+    const { linked, options } = await this.permissions.eligible(user, gd.campaignId);
+    const withSheet = await this.sheets.find({ completed: true, characterId: { $in: options.map((o) => new Types.ObjectId(o.characterId)) } }, { characterId: 1 }).lean().exec();
+    const ready = new Set(withSheet.map((s) => String(s.characterId)));
+    return { linked, options: options.filter((o) => ready.has(o.characterId)) };
   }
 
   /**
@@ -197,7 +197,7 @@ export class GameDaysService implements OnModuleInit {
     if (seat?.userId) throw new ConflictException('Ese personaje ya está en la mesa con otro jugador.');
     const character = await this.characters.findById(characterId, { characterName: 1, imageUrl: 1 }).lean().exec();
     if (!character) throw new NotFoundException('Personaje no encontrado');
-    await this.permisos.reclamar(user, characterId, gd.campaignId);
+    await this.permissions.claim(user, characterId, gd.campaignId);
     if (seat) return this.takeSeat(gd, user, characterId);
     const sheet = await this.sheets.findOne({ characterId: new Types.ObjectId(characterId) }, { _id: 1 }).lean().exec();
     const player: GamePlayer = {
@@ -261,7 +261,7 @@ export class GameDaysService implements OnModuleInit {
     for (const characterId of ids) {
       const c = names.get(characterId);
       if (!c) continue;
-      const userId = (await this.permisos.duenoDe(characterId)) ?? undefined;
+      const userId = (await this.permissions.ownerOf(characterId)) ?? undefined;
       const player: GamePlayer = {
         id: randomUUID(),
         kind: 'user',
@@ -313,12 +313,12 @@ export class GameDaysService implements OnModuleInit {
   // --- cuentas unidas a personajes ---------------------------------------------------
 
   links(campaignId: string, user: AuthenticatedUser) {
-    return this.permisos.vinculos(user, campaignId);
+    return this.permissions.links(user, campaignId);
   }
 
   /** Deshacer un «¿qué personaje eres?» equivocado: suelta la cuenta y la levanta de las mesas abiertas. */
   async unlink(campaignId: string, characterId: string, user: AuthenticatedUser) {
-    const { userId, userName, playerCharacterIds } = await this.permisos.desvincular(user, characterId, campaignId);
+    const { userId, userName, playerCharacterIds } = await this.permissions.unlink(user, characterId, campaignId);
     const open = await this.gameDays.find({ status: 'open', players: { $elemMatch: { userId, characterId: { $in: playerCharacterIds } } } }).exec();
     for (const gd of open) {
       const seats = gd.players.filter((p) => p.userId === userId && p.characterId && playerCharacterIds.includes(p.characterId));
@@ -456,7 +456,7 @@ export class GameDaysService implements OnModuleInit {
       gd.activeEncounterId ? this.encounters.findById(gd.activeEncounterId).lean().exec() : null,
       this.partyOf(gd),
     ]);
-    this.realtime.toGameDaySplit(gameDayId, gd.ownerUserId, 'game-day:state', { gameDay: gd, encounter, party }, { gameDay: gd, encounter: encounter && encounterForTable(encounter), party });
+    this.realtime.toGameDaySplit(gameDayId, gd.ownerUserId, 'game-day:state', { gameDay: gd, encounter: encounter && encounterForMaster(encounter), party }, { gameDay: gd, encounter: encounter && encounterForTable(encounter), party });
   }
 
   /** Marca el encuentro activo solo si no hay otro: uno a la vez. */
