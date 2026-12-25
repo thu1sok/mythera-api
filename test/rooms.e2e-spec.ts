@@ -511,12 +511,138 @@ describe('Salas: abrir un encuentro preparado, tesoros y desvincular (Mongo loca
       expect(await now()).toBe('2 Vinicius');
     });
 
-    it('bajar en el orden a quien está jugando pasa el turno al siguiente, arrastrando o cambiando su iniciativa', async () => {
-      const o = (await state()).encounter.order;
-      await call('dm', 'PUT', `/encounters/${enc}/order`, { order: [...o.slice(1), o[0]] });
-      expect([await now(), ...(await pass(4))]).toEqual(['1 Papaya', '1 Lobo 1', '1 Lobo 2', '1 Vinicius', '2 Papaya']);
-      await post('initiative', { participantId: (await person('Papaya')).id, value: 11, method: 'typed' });
-      expect([await now(), ...(await pass(2))]).toEqual(['2 Lobo 1', '2 Papaya', '2 Lobo 2']);
+    const give = async (name: string, value: number) => (await post('initiative', { participantId: (await person(name)).id, value, method: 'typed' })).body;
+    const order = async (...who: string[]) => {
+      const e = (await state()).encounter;
+      const r = await call('dm', 'PUT', `/encounters/${enc}/order`, { order: who.map((n) => e.participants.find((p: P) => p.name === n).id) });
+      expect(r.status).toBe(200);
+      return r.body;
+    };
+    const raw = async () => (await live.db.collection('encounters').findOne({ _id: new Types.ObjectId(enc) }))!;
+
+    it('arrastrar a quien está jugando, arriba o abajo: conserva el turno y los demás juegan una vez', async () => {
+      await order('Papaya', 'Lobo 1', 'Lobo 2', 'Vinicius');
+      expect([await now(), ...(await pass(4))]).toEqual(['1 Vinicius', '1 Papaya', '1 Lobo 1', '1 Lobo 2', '2 Papaya']);
+      await pass(1);
+      await order('Lobo 1', 'Papaya', 'Lobo 2', 'Vinicius');
+      expect([await now(), ...(await pass(3))]).toEqual(['2 Lobo 1', '2 Lobo 2', '2 Vinicius', '3 Lobo 1']);
+    });
+
+    it('pasar a otro de un lado al otro del turno: ni lo pierde ni lo repite', async () => {
+      await pass(1);
+      await order('Vinicius', 'Lobo 2', 'Papaya', 'Lobo 1');
+      expect(await pass(3)).toEqual(['1 Lobo 2', '1 Lobo 1', '2 Vinicius']);
+      await pass(1);
+      await order('Lobo 2', 'Papaya', 'Vinicius', 'Lobo 1');
+      expect(await pass(3)).toEqual(['2 Papaya', '2 Lobo 1', '3 Lobo 2']);
+    });
+
+    it('la que espera a la ronda siguiente la ve toda la mesa, sea de quien sea, y se quita escribiendo la de antes', async () => {
+      const seen = async (who: string, name: string) => {
+        const p = (await state(who)).encounter.participants.find((x: P) => x.name === name);
+        return [p.initiative, p.nextInitiative];
+      };
+      await give('Vinicius', 5);
+      await give('Lobo 2', 25);
+      for (const who of ['dm', 'ana']) expect([await seen(who, 'Vinicius'), await seen(who, 'Lobo 2'), await seen(who, 'Papaya')]).toEqual([[18, 5], [10, 25], [15, null]]);
+      await give('Lobo 2', 10);
+      expect(await seen('dm', 'Lobo 2')).toEqual([10, null]);
+      expect(await pass(4)).toEqual(['1 Papaya', '1 Lobo 1', '1 Lobo 2', '2 Papaya']);
+      expect(await seen('ana', 'Vinicius')).toEqual([5, null]);
+      // La guarida con cambio previsto en su plan lo dice igual, una ronda antes.
+      await put({ title: 'Cueva', initiative: 20, fromRound: 3, laterInitiative: 1 });
+      expect([await seen('ana', 'Cueva'), await seen('dm', 'Cueva')]).toEqual([[20, 1], [20, 1]]);
+    });
+
+    it.each([['un personaje', 'Vinicius', 18], ['una criatura', 'Lobo 2', 10]])('las 100 combinaciones con %s: juegan los que faltaban, y en la ronda siguiente está en su sitio', async (_what, mover) => {
+      const slots = [22, 17, 12, 7, 2];
+      const rest: [string, number][] = [['Papaya', 20], ['Lobo 1', 15], ['Vinicius', 10], ['Lobo 2', 10], ['Cueva', 5]].filter(([n]) => n !== mover) as [string, number][];
+      await put({ title: 'Cueva', initiative: 5 });
+      const ids = new Map<string, string>((await state()).encounter.participants.map((p: P) => [p.name, p.id]));
+      const ini = (n: string, value: number) => post('initiative', { participantId: ids.get(n), value, method: 'typed' });
+      const sorted = (xs: [string, number][]) => [...xs].sort((a, b) => b[1] - a[1]).map(([n]) => n);
+      const wrong: string[] = [];
+      let tried = 0;
+      for (const from of slots) {
+        const before = sorted([...rest, [mover, from]]);
+        for (const to of slots.filter((x) => x !== from)) {
+          const after = sorted([...rest, [mover, to]]);
+          for (let turn = 0; turn < 5; turn++) {
+            tried++;
+            await post('restart');
+            for (const [n, v] of [...rest.filter(([n]) => n !== 'Cueva'), [mover, from] as [string, number]]) await ini(n, v);
+            await post('combat');
+            for (let k = 0; k < turn; k++) await post('next');
+            await ini(mover, to);
+            const got = await pass(5 - turn);
+            const left = got.slice(0, -1).map((x) => x.slice(2));
+            const e = (await state()).encounter;
+            const good = [...left].sort().join() === before.slice(turn + 1).sort().join() && got[got.length - 1] === `2 ${after[0]}` && names(e).join() === after.join();
+            if (!good) wrong.push(`${from}->${to}, turno de ${before[turn]}: ${got.join(', ')}`);
+          }
+        }
+      }
+      expect([tried, wrong]).toEqual([100, []]);
+    });
+
+    describe('quién ha jugado ya no se queda viejo', () => {
+      it('reconectar, o reiniciar el servidor, a media ronda: sigue por donde iba', async () => {
+        await pass(1);
+        await order('Lobo 2', 'Papaya', 'Vinicius', 'Lobo 1');
+        await give('Papaya', 3);
+        const ana = await socket('ana');
+        const back = next(ana, 'game-day:state');
+        await ana.emitWithAck('game-day:enter', { gameDayId: gd });
+        ana.close();
+        const again = await socket('ana');
+        await again.emitWithAck('game-day:enter', { gameDayId: gd });
+        await back.catch(() => undefined);
+        expect((await raw()).playedIds).toEqual([(await person('Vinicius')).id]);
+
+        sockets.splice(0).forEach((x) => x.close());
+        await live.close();
+        live = await startApp();
+        expect([await now(), (await person('Papaya'))]).toEqual(['1 Papaya', expect.objectContaining({ initiative: 15, nextInitiative: 3 })]);
+        expect(await pass(1)).toEqual(['1 Lobo 2']);
+        expect(await pass(2)).toEqual(['1 Lobo 1', '2 Lobo 2']);
+        expect((await raw()).playedIds).toEqual([]);
+      });
+
+      it('reiniciar el encuentro a media ronda no arrastra ni quién jugó ni las iniciativas que esperaban', async () => {
+        await pass(2);
+        await give('Lobo 1', 25);
+        expect((await raw()).playedIds).toHaveLength(2);
+        await post('restart');
+        const e = await raw();
+        expect([e.playedIds, e.currentId, e.participants.map((p: { nextInitiative: unknown }) => p.nextInitiative)]).toEqual([[], null, [null, null, null, null]]);
+        for (const [n, v] of [['Lobo 1', 12], ['Vinicius', 18], ['Lobo 2', 10], ['Papaya', 15]] as const) await give(n, v);
+        await post('combat');
+        expect([await now(), ...(await pass(4))]).toEqual(['1 Vinicius', '1 Papaya', '1 Lobo 1', '1 Lobo 2', '2 Vinicius']);
+      });
+
+      it('un encuentro de antes de guardarlo se deduce del orden, aunque lo primero sea arrastrar', async () => {
+        await pass(2);
+        await live.db.collection('encounters').updateOne({ _id: new Types.ObjectId(enc) }, { $unset: { playedIds: 1 } });
+        await order('Lobo 1', 'Vinicius', 'Papaya', 'Lobo 2');
+        expect([await now(), ...(await pass(2))]).toEqual(['1 Lobo 1', '1 Lobo 2', '2 Lobo 1']);
+        await pass(1);
+        await live.db.collection('encounters').updateOne({ _id: new Types.ObjectId(enc) }, { $unset: { playedIds: 1 } });
+        expect(await pass(3)).toEqual(['2 Papaya', '2 Lobo 2', '3 Lobo 1']);
+      });
+
+      it('quien sale no se queda apuntado, y quien entra a media ronda no hereda nada', async () => {
+        await pass(2);
+        const papaya = (await person('Papaya')).id;
+        const e = (await post('manual', { name: 'Tarde', initiative: 16 })).body;
+        const late = e.participants.find((p: P) => p.name === 'Tarde').id;
+        expect(await pass(2)).toEqual(['1 Lobo 2', '2 Vinicius']);
+        expect(await pass(2)).toEqual(['2 Tarde', '2 Papaya']);
+        await call('dm', 'DELETE', `/encounters/${enc}/participants/${late}`);
+        const r = await raw();
+        expect(r.playedIds).not.toContain(late);
+        expect(r.currentId).toBe(papaya);
+        expect(await pass(3)).toEqual(['2 Lobo 1', '2 Lobo 2', '3 Vinicius']);
+      });
     });
   });
 
