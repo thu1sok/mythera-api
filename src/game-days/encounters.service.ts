@@ -16,30 +16,28 @@ import { hasChallenge } from '../compendium-creatures/challenge-rating';
 import { creatureDexMod, creatureInitiativeBonus, rollD20 } from './creature-initiative';
 import { carryOver, givenSummary } from './closing';
 import { encounterForMaster, encounterForTable } from './table-view';
-import { autoOrder, LAIR_DEX_MOD, lairInitiativeAt, moveLair, nextTurn, OrderEntry, phaseOf, placeInOrder, previousTurn, removeFromTurns, startCombat, turnAfterReorder, TurnState, validateManualOrder } from './encounter-rules';
+import { autoOrder, enterTurns, initiativeIn, LAIR_DEX_MOD, lairInitiativeAt, moveByInitiative, nextTurn, OrderEntry, phaseOf, playedByPosition, previousTurn, removeFromTurns, startCombat, TurnState, validateManualOrder } from './encounter-rules';
 
 type Mutation = (enc: EncounterDocument, gd: GameDayDocument) => LogDraft[] | Promise<LogDraft[]>;
 
-const entryOf = (p: Participant): OrderEntry => ({ id: p.id, initiative: p.initiative, dexMod: p.dexMod ?? 0, ...(p.lair ? { lair: p.lair } : {}) });
+const entryOf = (p: Participant): OrderEntry => ({ id: p.id, initiative: p.initiative, nextInitiative: p.nextInitiative, dexMod: p.dexMod ?? 0, ...(p.lair ? { lair: p.lair } : {}) });
 const byIdOf = (enc: EncounterDocument) => new Map(enc.participants.map((p) => [p.id, entryOf(p)]));
-const turnOf = (enc: EncounterDocument): TurnState => ({ order: [...enc.order], round: enc.round, currentId: enc.currentId });
+const turnOf = (enc: EncounterDocument): TurnState => ({
+  order: [...enc.order], round: enc.round, currentId: enc.currentId, played: [...(enc.playedIds ?? [])],
+});
 const applyTurn = (enc: EncounterDocument, t: TurnState) => {
-  // La guarida que cambia de iniciativa en la ronda nueva ya está recolocada en el orden; falta su
-  // número. Sin cambiar de ronda no: puede tener un cambio esperando a la siguiente (moveLair).
-  if (t.round !== enc.round) for (const p of enc.participants) if (p.lair) p.initiative = lairInitiativeAt(p.lair, t.round);
+  // Quien cambia de iniciativa en la ronda nueva ya está recolocado en el orden; falta su número.
+  if (t.round !== enc.round) {
+    for (const p of enc.participants) {
+      p.initiative = initiativeIn(entryOf(p), t.round);
+      p.nextInitiative = null;
+    }
+  }
   enc.order = t.order;
   enc.round = t.round;
   enc.currentId = t.currentId;
+  enc.playedIds = t.played;
   enc.markModified('participants');
-};
-/** Pone la iniciativa que le toca a la guarida según su regla: ya, o al empezar la ronda siguiente. */
-const settleLair = (enc: EncounterDocument, p: Participant) => {
-  const initiative = lairInitiativeAt(p.lair!, enc.round);
-  if (p.initiative === initiative) return;
-  const order = moveLair(turnOf(enc), { ...entryOf(p), initiative }, byIdOf(enc));
-  if (!order) return;
-  p.initiative = initiative;
-  enc.order = order;
 };
 
 /** El siguiente número libre para otra criatura igual: con «Lobo 2» en la mesa, el que entra es «Lobo 3». */
@@ -119,11 +117,11 @@ export class EncountersService implements OnModuleInit {
     // Unirse a medias: quien se sienta a la mesa con un encuentro en marcha entra en él.
     this.gameDays.onPlayerJoined(async (gd, player, user) => {
       if (!gd.activeEncounterId) return;
-      await this.mutate(gd.activeEncounterId, user, { masterOnly: false }, (enc) => {
+      await this.mutate(gd.activeEncounterId, user, { masterOnly: false }, async (enc) => {
         if (enc.participants.some((x) => x.gamePlayerId === player.id)) return [];
         const p = fromPlayer(player);
         enc.participants.push(p);
-        enc.order = placeInOrder(enc.order, entryOf(p), byIdOf(enc));
+        await this.enter(enc, [p]);
         return [{ type: 'participant-added', participantId: p.id, participantName: p.name, data: { kind: p.kind, midCombat: enc.round >= 1 } }];
       });
     });
@@ -141,6 +139,8 @@ export class EncountersService implements OnModuleInit {
       if (opts.masterOnly) this.gameDays.requireMaster(gd, user);
       this.gameDays.requireOpen(gd);
       if (enc.status !== 'active') throw new ConflictException('El encuentro ya ha terminado.');
+      // Los de antes de que se guardara quién ha jugado: se deduce, antes de que nadie toque el orden.
+      enc.playedIds ??= playedByPosition(enc.order, enc.currentId);
       const drafts = await fn(enc, gd);
       try {
         await enc.save();
@@ -282,17 +282,41 @@ export class EncountersService implements OnModuleInit {
         // La guarida tiene iniciativa fija: se cambia la de la ronda en la que se está.
         const later = p.lair.fromRound != null && p.lair.laterInitiative != null && enc.round >= p.lair.fromRound;
         p.lair = { ...p.lair, ...(later ? { laterInitiative: value } : { initiative: value }) };
-        settleLair(enc, p);
+        await this.giveInitiative(enc, p, lairInitiativeAt(p.lair, enc.round));
       } else {
-        p.initiative = value;
-        if (dexMod !== undefined) p.dexMod = dexMod;
-        await this.reorder(enc, placeInOrder(enc.order, entryOf(p), byIdOf(enc)));
+        await this.giveInitiative(enc, p, value, dexMod);
       }
       p.initiativeMethod = method;
-      if (enc.round >= 1 && !enc.currentId) enc.currentId = p.id;
       enc.markModified('participants');
       return [{ type: 'initiative-set', participantId: p.id, participantName: p.name, data: { value, method, midCombat: enc.round >= 1 } }];
     });
+  }
+
+  /** Ponerle iniciativa a quien sea: si es la primera, entra en el orden; si no, se mueve ya o en la ronda siguiente. */
+  private async giveInitiative(enc: EncounterDocument, p: Participant, initiative: number, dexMod = p.dexMod): Promise<void> {
+    const same = p.initiative === initiative && p.dexMod === dexMod;
+    const first = p.initiative === null;
+    p.dexMod = dexMod;
+    p.nextInitiative = null;
+    if (same) return;
+    const order = first ? enc.order : moveByInitiative(turnOf(enc), { ...entryOf(p), initiative }, await this.standing(enc));
+    if (!order) {
+      if (!p.lair) p.nextInitiative = initiative;
+      return;
+    }
+    p.initiative = initiative;
+    enc.order = order;
+    if (first) await this.enter(enc, [p]);
+  }
+
+  /** Mete en el orden, de uno en uno, a quien acaba de llegar o de dar su primera iniciativa. Ya tienen que ser participantes. */
+  private async enter(enc: EncounterDocument, arriving: Participant[]): Promise<void> {
+    const byId = await this.standing(enc);
+    for (const p of arriving) byId.set(p.id, { ...entryOf(p), initiative: null });
+    for (const p of arriving) {
+      byId.set(p.id, entryOf(p));
+      applyTurn(enc, enterTurns(turnOf(enc), entryOf(p), byId));
+    }
   }
 
   /** «Tirar iniciativas»: las criaturas que no la tengan. Lo que el máster ya haya escrito a mano se queda. */
@@ -309,9 +333,8 @@ export class EncountersService implements OnModuleInit {
       // Si ya no está en el bestiario, con la Destreza que tenía al entrar.
       p.initiative = creature ? rollFor(creature) : rollD20() + (p.dexMod ?? 0);
       p.initiativeMethod = 'auto';
-      enc.order = placeInOrder(enc.order, entryOf(p), byIdOf(enc));
     }
-    enc.markModified('participants');
+    await this.enter(enc, waiting);
     return waiting.map((p) => ({ type: 'initiative-set' as const, participantId: p.id, participantName: p.name, data: { value: p.initiative, method: 'auto' } }));
   }
 
@@ -320,12 +343,12 @@ export class EncountersService implements OnModuleInit {
   /** Criaturas del bestiario, con su iniciativa tirada a partir de su Destreza. */
   async addCreatures(encounterId: string, user: AuthenticatedUser, creatureId: string, count = 1) {
     const creature = await this.creatures.findOne(creatureId, user.userId);
-    return this.mutate(encounterId, user, { masterOnly: true }, (enc) => {
+    return this.mutate(encounterId, user, { masterOnly: true }, async (enc) => {
       const drafts: LogDraft[] = [];
-      for (const p of fromCreature(creature, creatureId, count, enc.participants.map((x) => x.name), true)) {
-        enc.participants.push(p);
-        enc.order = placeInOrder(enc.order, entryOf(p), byIdOf(enc));
-        if (enc.round >= 1 && !enc.currentId) enc.currentId = p.id;
+      const arriving = fromCreature(creature, creatureId, count, enc.participants.map((x) => x.name), true);
+      enc.participants.push(...arriving);
+      await this.enter(enc, arriving);
+      for (const p of arriving) {
         drafts.push({ type: 'participant-added', participantId: p.id, participantName: p.name, data: { kind: 'creature', creatureId, midCombat: enc.round >= 1 } });
         drafts.push({ type: 'initiative-set', participantId: p.id, participantName: p.name, data: { value: p.initiative, method: 'auto' } });
       }
@@ -335,7 +358,7 @@ export class EncountersService implements OnModuleInit {
 
   /** Un nombre y, si se quiere, iniciativa, CA y PG. Para lo que no es ficha ni bestiario. */
   async addManual(encounterId: string, user: AuthenticatedUser, dto: { name: string; initiative?: number; dexMod?: number; armorClass?: number; hpMax?: number }) {
-    return this.mutate(encounterId, user, { masterOnly: true }, (enc) => {
+    return this.mutate(encounterId, user, { masterOnly: true }, async (enc) => {
       const p: Participant = {
         id: randomUUID(),
         kind: 'manual',
@@ -350,8 +373,7 @@ export class EncountersService implements OnModuleInit {
         addedAt: new Date(),
       };
       enc.participants.push(p);
-      enc.order = placeInOrder(enc.order, entryOf(p), byIdOf(enc));
-      if (enc.round >= 1 && !enc.currentId && p.initiative !== null) enc.currentId = p.id;
+      await this.enter(enc, [p]);
       const drafts: LogDraft[] = [{ type: 'participant-added', participantId: p.id, participantName: p.name, data: { kind: 'manual', midCombat: enc.round >= 1 } }];
       if (p.initiative !== null) drafts.push({ type: 'initiative-set', participantId: p.id, participantName: p.name, data: { value: p.initiative, method: 'typed' } });
       return drafts;
@@ -360,28 +382,23 @@ export class EncountersService implements OnModuleInit {
 
   // --- orden -----------------------------------------------------------------------
 
-  /** El máster reordena a mano (arrastrando). Ese orden manda sobre el automático. */
+  /** El máster reordena a mano (arrastrando). Ese orden manda sobre el automático; el turno no se mueve de quien lo tiene. */
   async setOrder(encounterId: string, user: AuthenticatedUser, order: string[]) {
-    return this.mutate(encounterId, user, { masterOnly: true }, async (enc) => {
+    return this.mutate(encounterId, user, { masterOnly: true }, (enc) => {
       const err = validateManualOrder(enc.order, order);
       if (err) throw new BadRequestException(err);
-      await this.reorder(enc, [...order]);
+      enc.order = [...order];
       return [{ type: 'order-changed', data: { order: order.map((id) => enc.participants.find((p) => p.id === id)?.name ?? id) } }];
     });
   }
 
   /** Volver al orden de la regla (iniciativa y Destreza), deshaciendo lo arrastrado. */
   async autoSort(encounterId: string, user: AuthenticatedUser) {
-    return this.mutate(encounterId, user, { masterOnly: true }, async (enc) => {
+    return this.mutate(encounterId, user, { masterOnly: true }, (enc) => {
       const byId = byIdOf(enc);
-      await this.reorder(enc, autoOrder(enc.order.map((id) => byId.get(id)!).filter(Boolean)));
+      enc.order = autoOrder(enc.order.map((id) => byId.get(id)!).filter(Boolean));
       return [];
     });
-  }
-
-  private async reorder(enc: EncounterDocument, order: string[]): Promise<void> {
-    enc.currentId = turnAfterReorder(turnOf(enc), order, await this.standing(enc));
-    enc.order = order;
   }
 
   // --- turnero ---------------------------------------------------------------------
@@ -404,9 +421,11 @@ export class EncountersService implements OnModuleInit {
       this.requireCombat(enc);
       enc.round = 0;
       enc.currentId = null;
+      enc.playedIds = [];
       enc.combatStartedAt = undefined;
       for (const p of enc.participants) {
         p.initiative = p.lair ? lairInitiativeAt(p.lair, 1) : null;
+        p.nextInitiative = null;
         if (!p.lair) p.initiativeMethod = null;
       }
       const byId = byIdOf(enc);
@@ -584,14 +603,13 @@ export class EncountersService implements OnModuleInit {
       const fresh = fromLair(plan, e.round);
       if (!p) {
         e.participants.push(fresh);
-        e.order = placeInOrder(e.order, entryOf(fresh), byIdOf(e));
-        if (phaseOf(e) === 'combat' && !e.currentId) e.currentId = fresh.id;
+        await this.enter(e, [fresh]);
         return [{ type: 'participant-added', participantId: fresh.id, participantName: fresh.name, data: { kind: 'lair', midCombat: phaseOf(e) === 'combat' } }];
       }
       // Cambiar el texto no la mueve de donde el máster la haya arrastrado; cambiar cuándo actúa, sí.
       p.name = fresh.name;
       p.lair = fresh.lair;
-      settleLair(e, p);
+      await this.giveInitiative(e, p, fresh.initiative!);
       e.markModified('participants');
       return [];
     });

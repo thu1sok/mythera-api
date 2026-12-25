@@ -32,6 +32,13 @@ export class Participant {
   @Prop({ type: Number, default: null })
   initiative!: number | null;
 
+  /**
+   * La que tendrá en la próxima ronda, si se le ha cambiado cuando moverlo ya le habría quitado o
+   * repetido el turno. La de la guarida no se guarda: sale de `lair`.
+   */
+  @Prop({ type: Number })
+  nextInitiative?: number | null;
+
   @Prop({ type: String, enum: [...INITIATIVE_METHODS, null], default: null })
   initiativeMethod!: InitiativeMethod | null;
 
@@ -181,6 +188,14 @@ export class Encounter {
   /** A quién le toca, por id (no por índice: quitar a alguien no descoloca el turno). */
   @Prop({ type: String, default: null })
   currentId!: string | null;
+
+  /**
+   * A quién se le ha pasado ya el turno en esta ronda (ver TurnState.played). Es de la ronda, no
+   * del orden: se vacía al empezar cada una y al reiniciar. Ausente en los encuentros de antes de
+   * que existiera: se deduce del orden (`default: undefined`, que si no Mongoose pone `[]`).
+   */
+  @Prop({ type: [String], default: undefined })
+  playedIds?: string[];
 
   @Prop({ default: '', trim: true })
   summary!: string;
