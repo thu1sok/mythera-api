@@ -13,7 +13,7 @@ import { Server, Socket } from 'socket.io';
 import { Types } from 'mongoose';
 import { SocketAuthService } from '../auth/socket-auth.service';
 import { AuthenticatedUser } from '../auth/active-user';
-import { campaignRoom, gameDayRoom } from './realtime.rooms';
+import { campaignRoom, gameDayMemberRoom, gameDayRoom, userRoom } from './realtime.rooms';
 import { RealtimeService } from './realtime.service';
 
 export type AuthedSocket = Socket & { data: { user?: AuthedUserData; gameDayIds?: Set<string> } };
@@ -58,6 +58,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
   }
 
   handleConnection(client: AuthedSocket): void {
+    if (client.data.user) void client.join(userRoom(client.data.user.userId));
     this.logger.debug(`conectado ${client.data.user?.username ?? '?'} (${client.id})`);
   }
 
@@ -105,7 +106,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
   async enterGameDay(@ConnectedSocket() client: AuthedSocket, @MessageBody() body: { gameDayId?: string } | undefined): Promise<Ack<null>> {
     if (!isId(body?.gameDayId)) return { ok: false, error: 'gameDayId no válido' };
     const gameDayId = body.gameDayId;
-    await client.join(gameDayRoom(gameDayId));
+    await client.join([gameDayRoom(gameDayId), gameDayMemberRoom(gameDayId, client.data.user!.userId)]);
     client.data.gameDayIds?.add(gameDayId);
     await this.realtime.presenceEntered(gameDayId, client.data.user!.userId, client.id);
     return { ok: true, data: null };
@@ -115,6 +116,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
   async leaveGameDay(@ConnectedSocket() client: AuthedSocket, @MessageBody() body: { gameDayId?: string } | undefined): Promise<Ack<null>> {
     if (!isId(body?.gameDayId)) return { ok: false, error: 'gameDayId no válido' };
     await client.leave(gameDayRoom(body.gameDayId));
+    await client.leave(gameDayMemberRoom(body.gameDayId, client.data.user!.userId));
     client.data.gameDayIds?.delete(body.gameDayId);
     await this.realtime.presenceLeft(body.gameDayId, client.data.user!.userId, client.id);
     return { ok: true, data: null };

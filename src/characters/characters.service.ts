@@ -4,13 +4,15 @@ import { Model } from 'mongoose';
 import { Character, CharacterDocument } from '../schema/wiki/character.schema';
 import { CreateCharacterDto } from './dto/create-character.dto';
 import { UpdateCharacterDto } from './dto/update-character.dto';
+import { SheetPermissionsService } from '../sheet-permissions/sheet-permissions.service';
 import { Faction, FactionDocument } from '../schema/wiki/faction.schema';
 
 @Injectable()
 export class CharactersService {
     constructor(
         @InjectModel(Character.name) private characterModel: Model<CharacterDocument>,
-        @InjectModel(Faction.name) private factionModel: Model<FactionDocument>
+        @InjectModel(Faction.name) private factionModel: Model<FactionDocument>,
+        private readonly permissions: SheetPermissionsService
     ) {}
 
     async create(createCharacterDto: CreateCharacterDto): Promise<Character> {
@@ -51,8 +53,16 @@ export class CharactersService {
         return character;
     }
 
-    async update(id: string, updateCharacterDto: UpdateCharacterDto): Promise<Character> {
+    async update(id: string, updateCharacterDto: UpdateCharacterDto, user: { userId: string }): Promise<Character> {
         const oldCharacter = await this.characterModel.findById(id).exec();
+
+        // El jugador del personaje decide de quién es su ficha: cambiarlo es escribir en ella.
+        // (Y nada de operadores en el cuerpo, que un `$set` se saltaría esta comprobación.)
+        for (const k of Object.keys(updateCharacterDto)) if (k.startsWith('$') || k.includes('.')) delete updateCharacterDto[k];
+        const newPlayerId = (updateCharacterDto as { playerId?: unknown }).playerId;
+        if (oldCharacter && newPlayerId !== undefined && String(newPlayerId ?? '') !== String(oldCharacter.playerId ?? '')) {
+            await this.permissions.requireWrite(user, { characterId: id });
+        }
         
         const existingCharacter = await this.characterModel
             .findByIdAndUpdate(id, updateCharacterDto, { new: true })
@@ -91,7 +101,8 @@ export class CharactersService {
         return existingCharacter;
     }
 
-    async remove(id: string): Promise<Character> {
+    async remove(id: string, user: { userId: string }): Promise<Character> {
+        await this.permissions.requireWrite(user, { characterId: id });
         const deletedCharacter = await this.characterModel.findByIdAndDelete(id).exec();
         if (!deletedCharacter) {
             throw new NotFoundException(`Character #${id} not found`);

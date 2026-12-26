@@ -18,8 +18,8 @@
  *
  * Solo contra la base local. Sin --apply no escribe nada (simulacro).
  *
- *   MONGODB_URI=mongodb://localhost:27017/test node scripts/migrate-equipo-mesa.js
- *   MONGODB_URI=mongodb://localhost:27017/test node scripts/migrate-equipo-mesa.js --apply
+ *   MONGODB_URI=mongodb://localhost:27017/test node scripts/migrate-table-equipment.js
+ *   MONGODB_URI=mongodb://localhost:27017/test node scripts/migrate-table-equipment.js --apply
  */
 require('dotenv').config();
 const fs = require('fs');

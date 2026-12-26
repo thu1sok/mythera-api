@@ -7,15 +7,11 @@
  * Animal del Alimañero desde el seed del 6 de noviembre de 2026 (permitía
  * 'animal_terrestre' y el apéndice se llama 'animal-terrestre').
  *
- * Las listas de abajo son las mismas que usa el front para construir las
- * opciones (baseOptionsForType en el creador de personajes). Si allí cambia
- * de dónde sale un tipo, se cambia aquí también.
+ * De dónde sale cada tipo está en ../choice-options, que también usa el
+ * comprobador de fichas.
  */
-import {
-  COMPENDIUM_CATALOGS,
-  ChoiceType,
-  CompendiumChoice,
-} from '../../schema/wiki/compendium/compendium-mechanics.types';
+import { CompendiumChoice } from '../../schema/wiki/compendium/compendium-mechanics.types';
+import { choicesIn, optionsByType } from '../choice-options';
 import { DEFAULT_COMBAT_TECHNIQUES } from './combat-techniques.seed';
 import { DEFAULT_GENERAL_FEATS } from './general-feats.seed';
 import { DEFAULT_HUMAN_TRAITS } from './human-traits.seed';
@@ -27,79 +23,17 @@ import {
   DEFAULT_STYLES,
 } from './styles-and-archetypes.seed';
 
-const keys = (list: readonly { key: string }[]) => list.map((x) => x.key);
-const slugs = (list: readonly { slug?: string }[]) =>
-  list.map((x) => x.slug).filter((s): s is string => !!s);
-
-const { abilities, skills, tools, damageTypes } = COMPENDIUM_CATALOGS;
-
-const appendixSlugs = (
-  type: string,
-  field: 'maneuvers' | 'companionStats',
-  onlySlug?: string,
-): string[] =>
-  DEFAULT_ARCHETYPES.filter((a) => !onlySlug || a.slug === onlySlug).flatMap(
-    (a) => {
-      const appendix = a.appendix as
-        | {
-            type?: string;
-            maneuvers?: { slug?: string }[];
-            companionStats?: { slug?: string }[];
-          }
-        | undefined;
-      return appendix?.type === type ? slugs(appendix[field] ?? []) : [];
-    },
-  );
-
 /** De dónde sale cada tipo de elección, como en el front. */
-const OPTIONS: Record<ChoiceType, readonly string[]> = {
-  SKILL_PROFICIENCY: keys(skills),
-  SKILL_EXPERTISE: keys(skills),
-  SKILL_PROFICIENCY_OR_EXPERTISE: keys(skills),
-  TOOL_PROFICIENCY: keys(tools),
-  SKILL_OR_TOOL_PROFICIENCY: [...keys(skills), ...keys(tools)],
-  // Obsoleto: el front ya no le da opciones. Una elección de este tipo con claves concretas no se podría cumplir.
-  INSTRUMENT_PROFICIENCY: [],
-  WEAPON_MASTERY: slugs(ITEMS_SEED.filter((i) => i.category === 'WEAPON')),
-  ORIGIN_FEAT: slugs(DEFAULT_ORIGIN_FEATS),
-  GENERAL_FEAT: slugs(DEFAULT_GENERAL_FEATS),
-  COMBAT_TECHNIQUE: slugs(DEFAULT_COMBAT_TECHNIQUES),
-  // El front saca las maniobras del apéndice del Combatiente.
-  COMBAT_MANEUVER: appendixSlugs(
-    'COMBAT_MANEUVERS',
-    'maneuvers',
-    'combatiente',
-  ),
-  ANIMAL_COMPANION: appendixSlugs('ANIMAL_COMPANION', 'companionStats'),
-  ABILITY_SCORE_INCREASE: keys(abilities),
-  SAVING_THROW_PROFICIENCY: keys(abilities),
-  PRIMARY_ABILITY: keys(abilities),
-  DAMAGE_RESISTANCE: keys(damageTypes),
-};
-
-const CHOICE_TYPES = new Set(Object.keys(OPTIONS));
-
-const isChoice = (o: unknown): o is CompendiumChoice =>
-  typeof o === 'object' &&
-  o !== null &&
-  typeof (o as CompendiumChoice).id === 'string' &&
-  typeof (o as CompendiumChoice).count === 'number' &&
-  CHOICE_TYPES.has((o as CompendiumChoice).type);
-
-/** Todas las elecciones de un documento, estén donde estén (choices, progression, features...). */
-function choicesIn(
-  node: unknown,
-  path: string,
-  out: { path: string; choice: CompendiumChoice }[],
-): void {
-  if (Array.isArray(node)) {
-    node.forEach((n) => choicesIn(n, path, out));
-    return;
-  }
-  if (typeof node !== 'object' || node === null) return;
-  if (isChoice(node)) out.push({ path, choice: node });
-  for (const value of Object.values(node)) choicesIn(value, path, out);
-}
+const OPTIONS = optionsByType({
+  races: DEFAULT_RACES,
+  traits: DEFAULT_HUMAN_TRAITS,
+  originFeats: DEFAULT_ORIGIN_FEATS,
+  generalFeats: DEFAULT_GENERAL_FEATS,
+  combatTechniques: DEFAULT_COMBAT_TECHNIQUES,
+  styles: DEFAULT_STYLES,
+  archetypes: DEFAULT_ARCHETYPES,
+  items: ITEMS_SEED,
+});
 
 const SOURCES: [string, readonly { slug?: string }[]][] = [
   ['raza', DEFAULT_RACES],
@@ -112,9 +46,12 @@ const SOURCES: [string, readonly { slug?: string }[]][] = [
 ];
 
 const ALL = SOURCES.flatMap(([kind, docs]) => {
-  const out: { path: string; choice: CompendiumChoice }[] = [];
-  for (const doc of docs) choicesIn(doc, `${kind} ${doc.slug}`, out);
-  return out;
+  return docs.flatMap((doc) =>
+    choicesIn(doc).map((choice): { path: string; choice: CompendiumChoice } => ({
+      path: `${kind} ${doc.slug}`,
+      choice,
+    })),
+  );
 });
 
 describe('seed: las claves de allowedOptions existen', () => {

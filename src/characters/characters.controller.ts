@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Delete, Put, Patch, UseInterceptors, UploadedFile } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Delete, Put, Patch, Req, UseInterceptors, UploadedFile } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { CharactersService } from './characters.service';
 import { CreateCharacterDto } from './dto/create-character.dto';
@@ -10,9 +10,9 @@ import { Character } from '../schema/wiki/character.schema';
  * Con FormData, "Ninguna" llega como cadena vacia, y Mongoose no sabe
  * convertir '' a ObjectId (CastError, 500). Vacio = sin referencia.
  */
-function vaciarReferencias(payload: Record<string, unknown>): void {
-    for (const campo of ['subraceId', 'currentPlaceId', 'factionId', 'playerId']) {
-        if (payload[campo] === '') payload[campo] = null;
+function clearEmptyReferences(payload: Record<string, unknown>): void {
+    for (const field of ['subraceId', 'currentPlaceId', 'factionId', 'playerId']) {
+        if (payload[field] === '') payload[field] = null;
     }
 }
 
@@ -51,7 +51,7 @@ export class CharactersController {
         if (payload.isDead !== undefined) {
             payload.isDead = String(payload.isDead) === 'true';
         }
-        vaciarReferencias(payload as Record<string, unknown>);
+        clearEmptyReferences(payload as Record<string, unknown>);
 
         return this.charactersService.create(payload as any);
     }
@@ -71,7 +71,8 @@ export class CharactersController {
     async update(
         @Param('id') id: string,
         @UploadedFile() file: Express.Multer.File,
-        @Body() dto: Partial<Character>
+        @Body() dto: Partial<Character>,
+        @Req() req: { user: { userId: string } }
     ) {
         const payload = { ...dto };
 
@@ -94,13 +95,13 @@ export class CharactersController {
         if (payload.isDead !== undefined) {
             payload.isDead = String(payload.isDead) === 'true';
         }
-        vaciarReferencias(payload as Record<string, unknown>);
+        clearEmptyReferences(payload as Record<string, unknown>);
 
-        return this.charactersService.update(id, payload as any);
+        return this.charactersService.update(id, payload as any, req.user);
     }
 
     @Delete(':id')
-    remove(@Param('id') id: string) {
-        return this.charactersService.remove(id);
+    remove(@Param('id') id: string, @Req() req: { user: { userId: string } }) {
+        return this.charactersService.remove(id, req.user);
     }
 }

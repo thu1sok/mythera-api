@@ -17,8 +17,8 @@
  * Solo contra la base local. Sin --apply no escribe nada (simulacro). Con
  * --apply guarda antes una copia en ~/Documents/mythera-docs/backups-AAAAMMDD/.
  *
- *   MONGODB_URI=mongodb://localhost:27017/test node scripts/migrate-personajes-fichas.js
- *   MONGODB_URI=mongodb://localhost:27017/test node scripts/migrate-personajes-fichas.js --apply
+ *   MONGODB_URI=mongodb://localhost:27017/test node scripts/migrate-character-sheets.js
+ *   MONGODB_URI=mongodb://localhost:27017/test node scripts/migrate-character-sheets.js --apply
  */
 require('dotenv').config();
 const fs = require('fs');

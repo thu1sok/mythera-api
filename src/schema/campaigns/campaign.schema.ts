@@ -224,6 +224,83 @@ export class TempNpcRef {
 
 export const TempNpcRefSchema = SchemaFactory.createForClass(TempNpcRef);
 
+/** Un efecto de guarida: el mismo patrón que el bloque de Desafío. */
+@Schema({ _id: false })
+export class LairEffect {
+  @Prop({ required: true })
+  id: string;
+
+  @Prop({ required: false, default: '' })
+  title?: string;
+
+  @Prop({ required: false, default: '' })
+  descriptionHtml?: string;
+
+  @Prop({ required: false, enum: CHALLENGE_CHECK_KINDS, default: 'save' })
+  checkKind?: ChallengeCheckKind;
+
+  @Prop({ required: false, default: '' })
+  checkTarget?: string;
+
+  @Prop({ required: false, default: 12 })
+  dc?: number;
+
+  @Prop({ required: false, default: '' })
+  successText?: string;
+
+  @Prop({ required: false, default: '' })
+  failureText?: string;
+}
+export const LairEffectSchema = SchemaFactory.createForClass(LairEffect);
+
+/** La guarida de un encuentro: actúa «siempre en la 20» y, si se quiere, «a partir de la ronda 3, en la 15». */
+@Schema({ _id: false })
+export class LairPlan {
+  @Prop({ required: false, default: '' })
+  title: string;
+
+  @Prop({ required: true, default: 20 })
+  initiative: number;
+
+  @Prop({ type: Number, required: false, default: null })
+  fromRound?: number | null;
+
+  @Prop({ type: Number, required: false, default: null })
+  laterInitiative?: number | null;
+
+  @Prop({ type: [LairEffectSchema], required: false, default: () => [] })
+  blocks: LairEffect[];
+}
+export const LairPlanSchema = SchemaFactory.createForClass(LairPlan);
+
+/** Un recordatorio del máster. */
+@Schema({ _id: false })
+export class EncounterNote {
+  @Prop({ required: true })
+  id: string;
+
+  @Prop({ required: true })
+  text: string;
+}
+export const EncounterNoteSchema = SchemaFactory.createForClass(EncounterNote);
+
+/** Un tesoro que no está en el compendio: solo un nombre. */
+@Schema({ _id: false })
+export class LooseTreasure {
+  @Prop({ required: true })
+  id: string;
+
+  @Prop({ required: true })
+  name: string;
+
+  @Prop({ required: true, default: 1 })
+  quantity: number;
+
+  @Prop({ required: false, default: '' })
+  notes?: string;
+}
+export const LooseTreasureSchema = SchemaFactory.createForClass(LooseTreasure);
+
 @Schema({ _id: false })
 export class EventBlock {
   @Prop({ required: true })
@@ -248,12 +325,21 @@ export class EventBlock {
   @Prop({ type: [EncounterCreatureRefSchema], required: false, default: () => [] })
   creatures?: EncounterCreatureRef[];
 
-  // Treasure block
+  @Prop({ type: LairPlanSchema, required: false, default: null })
+  lair?: LairPlan | null;
+
+  @Prop({ type: [EncounterNoteSchema], required: false, default: () => [] })
+  encounterNotes?: EncounterNote[];
+
+  // Treasure block, y los tesoros de un encuentro
   @Prop({ required: false, default: 0 })
   goldAmount?: number;
 
   @Prop({ type: [TreasureItemRefSchema], required: false, default: () => [] })
   treasureItems?: TreasureItemRef[];
+
+  @Prop({ type: [LooseTreasureSchema], required: false, default: () => [] })
+  looseTreasures?: LooseTreasure[];
 
   // Challenge block
   @Prop({ required: false, enum: CHALLENGE_CHECK_KINDS, default: 'skill' })

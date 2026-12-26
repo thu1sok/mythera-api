@@ -1,5 +1,7 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsMongoId, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { LairPlanDto } from '../campaigns/dto/campaign.dto';
+import { SheetHpRulesDto } from '../character-sheets/dto';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsDefined, IsIn, IsInt, IsMongoId, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
 
 export class OpenGameDayDto {
   @IsOptional() @IsString() @MaxLength(120)
@@ -79,10 +81,27 @@ export class SetOrderDto {
   order!: string[];
 }
 
+/** La tirada de la calculadora: lo que se escribió y lo que salió en cada dado (negativo, si se restaba). */
+export class HpRollDto {
+  @Matches(/^(\d{1,4}|\d{0,2}d\d{1,3})([+-](\d{1,4}|\d{0,2}d\d{1,3}))*$/) @MaxLength(28)
+  expression!: string;
+
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(400) @IsInt({ each: true }) @Min(-100, { each: true }) @Max(100, { each: true })
+  dice!: number[];
+}
+
 export class HpChangeDto {
   /** Negativo, daño; positivo, curación. */
   @Type(() => Number) @IsInt() @Min(-9999) @Max(9999)
   delta!: number;
+
+  /** Si la cifra salió de unos dados, cuáles: es para el registro. */
+  @IsOptional() @ValidateNested() @Type(() => HpRollDto)
+  roll?: HpRollDto;
+
+  /** Solo si es un personaje: lo que hay que saber de su ficha, que calcula el front. */
+  @IsOptional() @ValidateNested() @Type(() => SheetHpRulesDto)
+  sheet?: SheetHpRulesDto;
 }
 
 export class ConditionDto {
@@ -91,9 +110,46 @@ export class ConditionDto {
 
   @IsOptional() @IsString() @MaxLength(60)
   remove?: string;
+
+  /** El nombre del estado, para el registro, cuando lo que va es el slug (personajes). */
+  @IsOptional() @IsString() @MaxLength(60)
+  label?: string;
+}
+
+export class OpenRoomDto {
+  /** El bloque de encuentro de la aventura. */
+  @IsString() @MinLength(1) @MaxLength(100)
+  blockId!: string;
+}
+
+export class SetLairDto {
+  /** `null` la quita. */
+  @ValidateIf((o: SetLairDto) => o.lair !== null) @IsDefined() @ValidateNested() @Type(() => LairPlanDto)
+  lair!: LairPlanDto | null;
+}
+
+export class GiveTreasureDto {
+  @IsString()
+  participantId!: string;
+
+  /** Sin ella, todo lo que quede. */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000000)
+  quantity?: number;
+}
+
+export class XpShareDto {
+  @IsString()
+  participantId!: string;
+
+  @Type(() => Number) @IsInt() @Min(0) @Max(100000)
+  amount!: number;
 }
 
 export class EndEncounterDto {
   @IsOptional() @IsString() @MaxLength(300)
   summary?: string;
+
+  /** Cuánta experiencia se lleva cada uno. Sin esto, nadie recibe nada. */
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => XpShareDto)
+  xp?: XpShareDto[];
 }

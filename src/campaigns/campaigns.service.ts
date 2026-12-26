@@ -6,6 +6,8 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { randomUUID } from 'crypto';
+import { normalizeLair, normalizeLoose, normalizeNotes } from './encounter-plan';
+import { PartyMovesService } from '../realtime/party-moves.service';
 import {
   AdventureHexCell,
   Campaign,
@@ -42,6 +44,7 @@ export class CampaignsService {
   constructor(
     @InjectModel(Campaign.name)
     private readonly campaignModel: Model<CampaignDocument>,
+    private readonly partyMoves: PartyMovesService,
   ) {}
 
   private requireOwnerId(userId?: string): string {
@@ -115,6 +118,9 @@ export class CampaignsService {
                 notes: typeof it.notes === 'string' ? it.notes.trim() : '',
               }))
           : [],
+        lair: b.type === 'encounter' ? normalizeLair(b.lair) : null,
+        encounterNotes: normalizeNotes(b.encounterNotes),
+        looseTreasures: normalizeLoose(b.looseTreasures),
         checkKind:
           b.checkKind === 'save' || b.checkKind === 'ability' ? b.checkKind : 'skill',
         checkTarget: typeof b.checkTarget === 'string' ? b.checkTarget.trim() : '',
@@ -520,6 +526,7 @@ export class CampaignsService {
     if (!updated) {
       throw new NotFoundException('Campaign not found');
     }
+    if (dto.travelClock !== undefined) this.partyMoves.notify(id);
     return updated;
   }
 

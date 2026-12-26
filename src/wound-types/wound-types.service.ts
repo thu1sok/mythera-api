@@ -5,7 +5,7 @@ import { WoundType, WoundTypeDocument } from '../schema/wiki/wound-type.schema';
 import { validateWoundType } from './wound-type.validation';
 
 /** Escapa un texto para usarlo literal en una expresion regular. */
-const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 @Injectable()
 export class WoundTypesService {
@@ -19,7 +19,7 @@ export class WoundTypesService {
   async create(raw: unknown) {
     const input = validateWoundType(raw);
     if (typeof input === 'string') throw new BadRequestException(input);
-    const exists = await this.model.exists({ name: { $regex: `^${literal(input.name)}$`, $options: 'i' } });
+    const exists = await this.model.exists({ name: { $regex: `^${escapeRegex(input.name)}$`, $options: 'i' } });
     if (exists) throw new ConflictException(`Ya hay un tipo de herida que se llama «${input.name}».`);
     return this.model.create(input);
   }

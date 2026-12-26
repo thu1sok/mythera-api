@@ -232,6 +232,9 @@ export interface EquippedItem {
   equipped: boolean;
   /** Para objetos que no estan en el compendio. */
   customName?: string;
+  /** Objeto suelto: no está en el compendio. */
+  custom?: boolean;
+  customCategory?: string;
   notes?: string;
   /**
    * Usos que quedan, solo en los objetos con maxUses (Herramientas y
