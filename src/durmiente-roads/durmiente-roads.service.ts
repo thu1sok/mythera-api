@@ -4,6 +4,7 @@ import { Model } from 'mongoose';
 import {
   DurmienteRoad,
   DurmienteRoadDocument,
+  DurmienteRoadKind,
   DurmienteRoadStyle,
 } from '../schema/roads/durmiente-roads.schema';
 import { CreateRoadDto, UpdateRoadDto } from './dto/create-road.dto';
@@ -33,14 +34,34 @@ export class DurmienteRoadsService {
     return 'dashed';
   }
 
-  async create(dto: CreateRoadDto, ownerUserId?: string): Promise<any> {
+  private normalizeKind(kind?: string): DurmienteRoadKind {
+    return kind === 'river' ? 'river' : 'road';
+  }
+
+  async create(
+    dto: CreateRoadDto,
+    ownerUserId?: string,
+    uploadedEmblemUrl?: string,
+  ): Promise<any> {
     const isPrivate = Boolean(parseBooleanFlag(dto.isPrivate) ?? false);
+    const kind = this.normalizeKind(dto.kind);
+    const defaultColor = kind === 'river' ? '#4d6457' : '#5c3d28';
+    const defaultWidth = kind === 'river' ? 5.5 : 1.3;
+    const defaultStyle: DurmienteRoadStyle = kind === 'river' ? 'solid' : 'dashed';
+    const emblemUrl = uploadedEmblemUrl !== undefined ? uploadedEmblemUrl : (dto.emblemUrl ?? '');
     const road = new this.durmienteRoadModel({
       name: dto.name,
       description: dto.description ?? '',
-      color: dto.color || '#5c3d28',
-      width: dto.width ?? 1.3,
-      style: this.normalizeStyle(dto.style),
+      kind,
+      parentRoadId: dto.parentRoadId ? String(dto.parentRoadId) : null,
+      parentNodeIndex:
+        dto.parentNodeIndex !== undefined && dto.parentNodeIndex !== null && !isNaN(Number(dto.parentNodeIndex))
+          ? Number(dto.parentNodeIndex)
+          : null,
+      emblemUrl,
+      color: dto.color || defaultColor,
+      width: dto.width ?? defaultWidth,
+      style: dto.style ? this.normalizeStyle(dto.style) : defaultStyle,
       points: dto.points,
       isPrivate,
       ownerUserId: isPrivate && ownerUserId ? String(ownerUserId) : null,
@@ -70,6 +91,7 @@ export class DurmienteRoadsService {
     id: string,
     dto: UpdateRoadDto,
     viewerUserId?: string,
+    uploadedEmblemUrl?: string,
   ): Promise<any> {
     const existing = await this.durmienteRoadModel.findById(id).lean().exec();
     if (!existing || !canUserAccessDmItem(existing, viewerUserId)) {
@@ -79,6 +101,19 @@ export class DurmienteRoadsService {
     const payload: Record<string, unknown> = {};
     if (dto.name !== undefined) payload.name = dto.name;
     if (dto.description !== undefined) payload.description = dto.description;
+    if (dto.kind !== undefined) payload.kind = this.normalizeKind(dto.kind);
+    if (dto.parentRoadId !== undefined) payload.parentRoadId = dto.parentRoadId ? String(dto.parentRoadId) : null;
+    if (dto.parentNodeIndex !== undefined) {
+      payload.parentNodeIndex =
+        dto.parentNodeIndex !== null && !isNaN(Number(dto.parentNodeIndex))
+          ? Number(dto.parentNodeIndex)
+          : null;
+    }
+    if (uploadedEmblemUrl !== undefined) {
+      payload.emblemUrl = uploadedEmblemUrl;
+    } else if (dto.emblemUrl !== undefined) {
+      payload.emblemUrl = dto.emblemUrl;
+    }
     if (dto.color !== undefined) payload.color = dto.color;
     if (dto.width !== undefined) payload.width = dto.width;
     if (dto.style !== undefined) payload.style = this.normalizeStyle(dto.style);

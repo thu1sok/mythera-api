@@ -7,19 +7,35 @@ import {
   Param,
   Body,
   Req,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { DurmienteRoadsService } from './durmiente-roads.service';
 import { CreateRoadDto, UpdateRoadDto } from './dto/create-road.dto';
 import { UpdateDmNotesDto } from '../shared/dtos/update-dm-notes.dto';
 import { UpdateWorldImpactDto } from '../shared/dtos/update-world-impact.dto';
+import { CloudinaryService } from '../shared/services/cloudinary.service';
 
 @Controller('durmiente-roads')
 export class DurmienteRoadsController {
-  constructor(private readonly roadsService: DurmienteRoadsService) { }
+  constructor(
+    private readonly roadsService: DurmienteRoadsService,
+    private readonly cloudinaryService: CloudinaryService,
+  ) { }
 
   @Post()
-  create(@Body() dto: CreateRoadDto, @Req() req: any) {
-    return this.roadsService.create(dto, req.user?.userId);
+  @UseInterceptors(FileInterceptor('emblem'))
+  async create(
+    @Body() dto: CreateRoadDto,
+    @Req() req: any,
+    @UploadedFile() emblemFile?: Express.Multer.File,
+  ) {
+    let uploadedEmblemUrl: string | undefined;
+    if (emblemFile) {
+      uploadedEmblemUrl = await this.cloudinaryService.uploadImage(emblemFile);
+    }
+    return this.roadsService.create(dto, req.user?.userId, uploadedEmblemUrl);
   }
 
   @Post('publish-all')
@@ -57,8 +73,18 @@ export class DurmienteRoadsController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() dto: UpdateRoadDto, @Req() req: any) {
-    return this.roadsService.update(id, dto, req.user?.userId);
+  @UseInterceptors(FileInterceptor('emblem'))
+  async update(
+    @Param('id') id: string,
+    @Body() dto: UpdateRoadDto,
+    @Req() req: any,
+    @UploadedFile() emblemFile?: Express.Multer.File,
+  ) {
+    let uploadedEmblemUrl: string | undefined;
+    if (emblemFile) {
+      uploadedEmblemUrl = await this.cloudinaryService.uploadImage(emblemFile);
+    }
+    return this.roadsService.update(id, dto, req.user?.userId, uploadedEmblemUrl);
   }
 
   @Delete(':id')

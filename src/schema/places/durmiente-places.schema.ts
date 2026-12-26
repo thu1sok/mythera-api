@@ -45,6 +45,9 @@ export class DurmientePlace {
   @Prop({ required: false })
   imageUrl?: string;
 
+  @Prop({ required: false, default: '' })
+  emblemUrl?: string;
+
   @Prop({ required: false })
   iconSize?: string;
 

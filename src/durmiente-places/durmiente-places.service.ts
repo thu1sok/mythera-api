@@ -16,7 +16,7 @@ import { UpdateWorldImpactDto } from '../shared/dtos/update-world-impact.dto';
 import { normalizeWorldEvents } from '../shared/utils/world-events.util';
 
 const INITIAL_FIELDS =
-  '_id id name description type x y imageUrl iconSize iconVariant stamps isPrivate ownerUserId dmNotesByUser worldEvents';
+  '_id id name description type x y imageUrl emblemUrl iconSize iconVariant stamps isPrivate ownerUserId dmNotesByUser worldEvents';
 
 @Injectable()
 export class DurmientePlacesService {

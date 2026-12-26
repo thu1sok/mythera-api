@@ -9,9 +9,10 @@ import {
   Req,
   UseInterceptors,
   UploadedFile,
+  UploadedFiles,
   BadRequestException,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileFieldsInterceptor, FileInterceptor } from '@nestjs/platform-express';
 import { DurmientePlacesService } from './durmiente-places.service';
 import { DurmientePlace } from '../schema/places/durmiente-places.schema';
 import { CloudinaryService } from '../shared/services/cloudinary.service';
@@ -30,21 +31,31 @@ export class DurmientePlacesController {
   ) { }
 
   @Post()
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(
+    FileFieldsInterceptor([
+      { name: 'file', maxCount: 1 },
+      { name: 'emblem', maxCount: 1 },
+    ]),
+  )
   async create(
-    @UploadedFile() file: Express.Multer.File,
+    @UploadedFiles() files: { file?: Express.Multer.File[]; emblem?: Express.Multer.File[] },
     @Body() placeData: CreatePlaceDto,
     @Req() req: any,
   ) {
     let imageUrl: string | undefined;
-    if (file) {
-      imageUrl = await this.cloudinaryService.uploadImage(file);
+    if (files?.file?.[0]) {
+      imageUrl = await this.cloudinaryService.uploadImage(files.file[0]);
+    }
+    let emblemUrl: string | undefined = placeData.emblemUrl;
+    if (files?.emblem?.[0]) {
+      emblemUrl = await this.cloudinaryService.uploadImage(files.emblem[0]);
     }
 
     const payload: Partial<DurmientePlace> = {
       ...placeData,
       description: placeData.description ?? '',
       imageUrl,
+      ...(emblemUrl !== undefined ? { emblemUrl } : {}),
     };
     if (typeof (payload as any).stamps === 'string') {
       (payload as any).stamps = JSON.parse((payload as any).stamps);
@@ -77,10 +88,15 @@ export class DurmientePlacesController {
   }
 
   @Patch(':id')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(
+    FileFieldsInterceptor([
+      { name: 'file', maxCount: 1 },
+      { name: 'emblem', maxCount: 1 },
+    ]),
+  )
   async update(
     @Param('id') id: string,
-    @UploadedFile() file: Express.Multer.File,
+    @UploadedFiles() files: { file?: Express.Multer.File[]; emblem?: Express.Multer.File[] },
     @Body() updatePlaceDto: UpdatePlaceDto,
     @Req() req: any,
   ) {
@@ -89,9 +105,13 @@ export class DurmientePlacesController {
       (payload as any).stamps = JSON.parse((payload as any).stamps);
     }
 
-    if (file) {
-      const imageUrl = await this.cloudinaryService.uploadImage(file);
+    if (files?.file?.[0]) {
+      const imageUrl = await this.cloudinaryService.uploadImage(files.file[0]);
       payload.imageUrl = imageUrl;
+    }
+    if (files?.emblem?.[0]) {
+      const emblemUrl = await this.cloudinaryService.uploadImage(files.emblem[0]);
+      payload.emblemUrl = emblemUrl;
     }
 
     const updated = await this.durmientePlacesService.update(id, payload, req.user?.userId);

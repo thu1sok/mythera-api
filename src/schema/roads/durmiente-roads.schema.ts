@@ -4,6 +4,7 @@ import { WorldEvent, WorldEventSchema } from '../../shared/schemas/world-event.s
 
 export type DurmienteRoadDocument = DurmienteRoad & Document;
 export type DurmienteRoadStyle = 'solid' | 'dashed' | 'dotted';
+export type DurmienteRoadKind = 'road' | 'river';
 
 @Schema({ _id: false })
 export class RoadPoint {
@@ -23,6 +24,18 @@ export class DurmienteRoad {
 
   @Prop({ required: false, default: '' })
   description?: string;
+
+  @Prop({ required: false, enum: ['road', 'river'], default: 'road' })
+  kind?: DurmienteRoadKind;
+
+  @Prop({ required: false, default: null })
+  parentRoadId?: string | null;
+
+  @Prop({ required: false, default: null })
+  parentNodeIndex?: number | null;
+
+  @Prop({ required: false, default: '' })
+  emblemUrl?: string;
 
   @Prop({ required: true, default: '#5c3d28' })
   color: string;

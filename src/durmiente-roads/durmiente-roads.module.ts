@@ -4,6 +4,7 @@ import {
   DurmienteRoad,
   DurmienteRoadSchema,
 } from '../schema/roads/durmiente-roads.schema';
+import { SharedModule } from '../shared/shared.module';
 import { DurmienteRoadsController } from './durmiente-roads.controller';
 import { DurmienteRoadsService } from './durmiente-roads.service';
 
@@ -12,6 +13,7 @@ import { DurmienteRoadsService } from './durmiente-roads.service';
     MongooseModule.forFeature([
       { name: DurmienteRoad.name, schema: DurmienteRoadSchema },
     ]),
+    SharedModule,
   ],
   controllers: [DurmienteRoadsController],
   providers: [DurmienteRoadsService],

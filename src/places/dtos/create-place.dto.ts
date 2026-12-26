@@ -54,6 +54,10 @@ export class CreatePlaceDto {
 
   @IsOptional()
   @IsString()
+  emblemUrl?: string;
+
+  @IsOptional()
+  @IsString()
   iconSize?: string;
 
 

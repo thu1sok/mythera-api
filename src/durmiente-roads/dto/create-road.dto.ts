@@ -11,7 +11,10 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type, Transform, plainToInstance } from 'class-transformer';
-import { DurmienteRoadStyle } from '../../schema/roads/durmiente-roads.schema';
+import {
+  DurmienteRoadKind,
+  DurmienteRoadStyle,
+} from '../../schema/roads/durmiente-roads.schema';
 import { parseBooleanFlag } from '../../shared/utils/dm-visibility.util';
 
 export class RoadPointDto {
@@ -45,6 +48,23 @@ export class CreateRoadDto {
   description?: string;
 
   @IsOptional()
+  @IsIn(['road', 'river'])
+  kind?: DurmienteRoadKind;
+
+  @IsOptional()
+  @IsString()
+  parentRoadId?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => (value === undefined || value === null || value === '' ? null : Number(value)))
+  @IsNumber()
+  parentNodeIndex?: number | null;
+
+  @IsOptional()
+  @IsString()
+  emblemUrl?: string;
+
+  @IsOptional()
   @IsString()
   color?: string;
 
@@ -52,7 +72,7 @@ export class CreateRoadDto {
   @Transform(({ value }) => (value === undefined ? undefined : Number(value)))
   @IsNumber()
   @Min(0.4)
-  @Max(8)
+  @Max(18)
   width?: number;
 
   @IsOptional()
@@ -86,6 +106,23 @@ export class UpdateRoadDto {
   description?: string;
 
   @IsOptional()
+  @IsIn(['road', 'river'])
+  kind?: DurmienteRoadKind;
+
+  @IsOptional()
+  @IsString()
+  parentRoadId?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => (value === undefined || value === null || value === '' ? null : Number(value)))
+  @IsNumber()
+  parentNodeIndex?: number | null;
+
+  @IsOptional()
+  @IsString()
+  emblemUrl?: string;
+
+  @IsOptional()
   @IsString()
   color?: string;
 
@@ -93,7 +130,7 @@ export class UpdateRoadDto {
   @Transform(({ value }) => (value === undefined ? undefined : Number(value)))
   @IsNumber()
   @Min(0.4)
-  @Max(8)
+  @Max(18)
   width?: number;
 
   @IsOptional()
